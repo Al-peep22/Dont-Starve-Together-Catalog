@@ -299,8 +299,8 @@ main {
     padding: 2px 6px;
     border: 0;
     background: transparent;
-    background-color: #000000;
     color: white;
+    background-color: #000000;
     font-size: 2rem;
     line-height: 1;
     cursor: pointer;
