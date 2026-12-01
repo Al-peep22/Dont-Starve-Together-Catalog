@@ -1,4 +1,31 @@
 const headerMount = document.querySelector("[data-site-header]");
+let accountRequestVersion = 0;
+
+async function updateHeaderAccount() {
+    const accountLink = headerMount && headerMount.querySelector("[data-account-link]");
+    if (!accountLink) {
+        return;
+    }
+
+    const requestVersion = ++accountRequestVersion;
+    try {
+        const response = await fetch("/api/auth/me");
+        if (!response.ok) {
+            throw new Error(`Account request failed with status ${response.status}`);
+        }
+        const { user } = await response.json();
+        if (requestVersion === accountRequestVersion) {
+            accountLink.textContent = user ? `Signed in as ${user.username}` : "Sign up / Log in";
+        }
+    } catch (error) {
+        if (requestVersion === accountRequestVersion) {
+            console.error("Failed to load account status:", error);
+            accountLink.textContent = "Account unavailable";
+        }
+    }
+}
+
+document.addEventListener("account-changed", updateHeaderAccount);
 
 async function loadSiteHeader() {
     if (!headerMount) {
@@ -31,6 +58,7 @@ async function loadSiteHeader() {
         }
 
         updateTitle();
+        updateHeaderAccount();
 
         menuShell.addEventListener("pointerenter", event => {
             if (event.pointerType === "mouse") {

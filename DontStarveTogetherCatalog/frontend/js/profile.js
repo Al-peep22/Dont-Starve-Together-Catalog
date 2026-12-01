@@ -69,6 +69,7 @@ for (const [selector, endpoint] of [
         profileStatus.textContent = "";
         try {
             await accountRequest(endpoint, "POST", Object.fromEntries(new FormData(form)));
+            document.dispatchEvent(new Event("account-changed"));
             form.reset();
             await showProfile();
         } catch (error) {
@@ -85,6 +86,7 @@ document.querySelector("[data-logout]").addEventListener("click", async event =>
     button.disabled = true;
     try {
         await accountRequest("/api/auth/logout", "POST", {});
+        document.dispatchEvent(new Event("account-changed"));
         await showProfile();
     } catch (error) {
         console.error("Failed to sign out:", error);

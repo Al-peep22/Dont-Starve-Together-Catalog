@@ -53,7 +53,7 @@ Media must be a same-origin path or HTTPS URL. Videos must be directly playable 
 
 ## Profiles and favorites
 
-Visitors can register or sign in from the Profile link, then favorite lore pages and individual catalog entries. Accounts and sessions are stored in the `catalog_accounts` and `sessions` collections in the configured MongoDB database; the database user needs permission to create indexes and read and write these collections. Account passwords are stored as salted scrypt hashes. Session cookies are HTTP-only and secure when the app is accessed over HTTPS; Render's proxy is trusted when the `RENDER` environment variable is present.
+Visitors can register or sign in from the account link beside the navigation menu, then favorite lore pages and individual catalog entries. The link shows the signed-in username and opens the profile. Accounts and sessions are stored in the `catalog_accounts` and `sessions` collections in the configured MongoDB database; the database user needs permission to create indexes and read and write these collections. Account passwords are stored as salted scrypt hashes. Session cookies are HTTP-only and secure when the app is accessed over HTTPS; Render's proxy is trusted when the `RENDER` environment variable is present.
 
 The basic account system does not currently provide email verification or password recovery. Login and registration rate limiting is per server instance, so deployments with multiple instances need a shared rate-limit store before relying on it for abuse protection.
 
