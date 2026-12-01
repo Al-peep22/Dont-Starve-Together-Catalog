@@ -363,6 +363,68 @@ main {
     padding-left: 24px;
 }
 
+.recipe-filters {
+    display: grid;
+    gap: 8px;
+    max-width: 600px;
+    margin: 20px 0 12px;
+    padding: 16px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+}
+
+.recipe-filters input[type="search"],
+.recipe-filters select {
+    width: 100%;
+    padding: 8px;
+    color: #171522;
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+}
+
+.recipe-filters select option {
+    color: #171522;
+}
+
+.ingredient-filter summary {
+    cursor: pointer;
+}
+
+.ingredient-filter > details,
+.ingredient-groups > details {
+    margin-bottom: 8px;
+}
+
+.ingredient-groups {
+    padding-left: 16px;
+}
+
+.ingredient-filter p,
+.recipe-filter-help,
+.recipe-card-stats {
+    font-size: 0.9rem;
+}
+
+.ingredient-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 4px 12px;
+    max-height: 220px;
+    overflow-y: auto;
+    margin: 8px 0;
+}
+
+.ingredient-options label {
+    display: block;
+}
+
+.ingredient-filter button {
+    padding: 5px 10px;
+    color: #171522;
+    cursor: pointer;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;

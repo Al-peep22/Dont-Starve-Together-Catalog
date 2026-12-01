@@ -8,12 +8,41 @@
 </head>
 <body>
     <div data-site-header data-page-title="Recipes"></div>
-    <main data-catalog-page="list" data-categories="Recipe">
+    <main data-catalog-page="list" data-categories="Recipe" data-recipe-filters>
         <h1>Recipes</h1>
         <p>Select a recipe to view its details.</p>
+        <fieldset class="recipe-filters" data-recipe-controls disabled>
+            <legend>Find recipes</legend>
+            <label for="recipe-search">Search by recipe name</label>
+            <input id="recipe-search" type="search" data-recipe-search placeholder="Search recipes">
+            <label for="recipe-sort">Sort recipes</label>
+            <select id="recipe-sort" data-recipe-sort>
+                <option value="name">Name</option>
+                <option value="health">Best for health</option>
+                <option value="sanity">Best for sanity</option>
+                <option value="hunger">Best for hunger</option>
+                <option value="overall">Best overall</option>
+            </select>
+            <p class="recipe-filter-help">Matches all selections, including listed alternatives. Mutually exclusive alternatives cannot be combined. Food value types only match listed recipe requirements, not individual foods.</p>
+            <div class="ingredient-filter" data-recipe-options>
+                <details>
+                    <summary data-type-summary>Food value types</summary>
+                    <div class="ingredient-options" data-type-options></div>
+                </details>
+                <details>
+                    <summary data-ingredient-summary>Specific ingredients</summary>
+                    <p>Ingredients may appear in multiple groups. Those without food-value data appear under Other / unknown.</p>
+                    <div class="ingredient-groups" data-ingredient-options></div>
+                </details>
+                <button type="button" data-clear-ingredients>Clear ingredients and types</button>
+            </div>
+            <p class="recipe-filter-help">Overall adds health, sanity, and hunger. Recipes with missing stats appear last when sorting by stats.</p>
+        </fieldset>
+        <p data-recipe-count role="status" aria-live="polite"></p>
         <div class="record-grid" data-record-list aria-live="polite">Loading recipes...</div>
     </main>
     <script src="/js/header.js" defer></script>
+    <script src="/js/recipes.js" defer></script>
     <script src="/js/catalog.js" defer></script>
 </body>
 </html>

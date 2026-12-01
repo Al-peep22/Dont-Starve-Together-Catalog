@@ -52,10 +52,54 @@ async function getCategoryItems(category) {
     return response.json();
 }
 
+function renderList(page, items, emptyMessage = "No entries in this group yet.") {
+    const list = page.querySelector("[data-record-list]");
+    const showCharacterFrames = "characterFrames" in page.dataset;
+    list.replaceChildren();
+
+    for (const item of items) {
+        const detailPage = detailPages[item.catalogCategory];
+        if (!detailPage || item._id === undefined || item._id === null) {
+            continue;
+        }
+
+        const card = document.createElement("a");
+        card.className = "record-card";
+        card.href = `${detailPage}?id=${encodeURIComponent(String(item._id))}`;
+        const characterName = typeof item.name === "string" ? item.name.trim().toLowerCase() : "";
+        const image = showCharacterFrames && characterFrames.has(characterName)
+            ? `/images/character/frame_${characterName}.png`
+            : item.image;
+        addImage(card, { ...item, image }, showCharacterFrames);
+
+        const title = document.createElement("h2");
+        title.textContent = typeof item.name === "string" ? item.name : "Untitled";
+        card.appendChild(title);
+
+        if (!showCharacterFrames && typeof item.description === "string" && item.description) {
+            const description = document.createElement("p");
+            description.textContent = item.description;
+            card.appendChild(description);
+        }
+
+        if ("recipeFilters" in page.dataset) {
+            const stats = document.createElement("p");
+            stats.className = "recipe-card-stats";
+            stats.textContent = recipeStatSummary(item);
+            card.appendChild(stats);
+        }
+
+        list.appendChild(card);
+    }
+
+    if (!list.childElementCount) {
+        showMessage(list, emptyMessage);
+    }
+}
+
 async function loadListPage(page) {
     const list = page.querySelector("[data-record-list]");
     const categories = page.dataset.categories.split(",").map(category => category.trim());
-    const showCharacterFrames = "characterFrames" in page.dataset;
 
     try {
         const groups = await Promise.all(categories.map(async category => ({
@@ -72,39 +116,11 @@ async function loadListPage(page) {
             return;
         }
 
-        items.sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
-        list.replaceChildren();
-
-        for (const item of items) {
-            const detailPage = detailPages[item.catalogCategory];
-            if (!detailPage || item._id === undefined || item._id === null) {
-                continue;
-            }
-
-            const card = document.createElement("a");
-            card.className = "record-card";
-            card.href = `${detailPage}?id=${encodeURIComponent(String(item._id))}`;
-            const characterName = typeof item.name === "string" ? item.name.trim().toLowerCase() : "";
-            const image = showCharacterFrames && characterFrames.has(characterName)
-                ? `/images/character/frame_${characterName}.png`
-                : item.image;
-            addImage(card, { ...item, image }, showCharacterFrames);
-
-            const title = document.createElement("h2");
-            title.textContent = typeof item.name === "string" ? item.name : "Untitled";
-            card.appendChild(title);
-
-            if (!showCharacterFrames && typeof item.description === "string" && item.description) {
-                const description = document.createElement("p");
-                description.textContent = item.description;
-                card.appendChild(description);
-            }
-
-            list.appendChild(card);
-        }
-
-        if (!list.childElementCount) {
-            showMessage(list, "No entries in this group yet.");
+        if ("recipeFilters" in page.dataset) {
+            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes match your filters."));
+        } else {
+            items.sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
+            renderList(page, items);
         }
     } catch (error) {
         console.error("Failed to load group:", error);
