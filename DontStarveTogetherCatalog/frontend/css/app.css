@@ -1,15 +1,20 @@
+@font-face {
+    font-family: "Big Don Starve";
+    src: url("/font/bigdonstarve.ttf") format("truetype");
+}
+
 /* Reset */
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
     color: #ebe1d5;
+    font-family: "Big Don Starve", sans-serif;
 }
 
 body {
     background-color: #171522;
     color: #ebe1d5;
-    font-family: Arial, sans-serif;
     line-height: 1.6;
 }
 
@@ -22,7 +27,6 @@ body {
     min-height: 82px;
     background-color: #0e0c19;
     padding: 15px 76px 15px 30px;
-    font: 1rem bigdontstarve, sans-serif;
 }
 
 .logo {
@@ -417,27 +421,6 @@ main {
     max-height: 240px;
     margin-bottom: 12px;
     object-fit: contain;
-}
-
-.character-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-}
-
-.character-grid .record-card {
-    padding: 8px;
-    border-color: transparent;
-    text-align: center;
-}
-
-.character-grid .record-card img {
-    width: 100%;
-    max-height: none;
-    margin-bottom: 4px;
-}
-
-.character-grid .record-card:hover,
-.character-grid .record-card:focus-visible {
-    border-color: #38bdf8;
 }
 
 .record-details {
