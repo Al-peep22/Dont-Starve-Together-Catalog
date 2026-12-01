@@ -1,5 +1,5 @@
 @font-face {
-    font-family: "Big Don Starve";
+    font-family: "BigDonstarve";
     src: url("/font/bigdonstarve.ttf") format("truetype");
 }
 
@@ -9,7 +9,7 @@
     padding: 0;
     box-sizing: border-box;
     color: #ebe1d5;
-    font-family: "Big Don Starve", sans-serif;
+    font-family: "BigDonstarve", sans-serif;
 }
 
 body {
