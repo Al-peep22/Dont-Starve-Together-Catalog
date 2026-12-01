@@ -29,6 +29,7 @@ Leave Render's Root Directory blank so it uses the repository root. The database
 ## Page links and routes
 
 - Edit the shared navigation links in `DontStarveTogetherCatalog/frontend/html/partials/header.html`. The home-page lore button and individual-page back links are in their respective HTML files.
+- The character list uses matching `frontend/images/character/frame_*.png` portraits for the names listed in `frontend/js/catalog.js`. Other characters use their catalog image, if available.
 - `/pages` maps to the `DontStarveTogetherCatalog/frontend/html` folder in `backend/backend.js`. For example, `/pages/Characters/characters.html` serves `frontend/html/Characters/characters.html`. Paths are case-sensitive on Render.
 - Change individual detail destinations in both `frontend/js/catalog.js` and `backend/routes/index.js` (`detailPages` in each file). The first creates group-page links; the second saves favorite links. Existing favorites retain their saved URLs when a destination changes.
 - Special routes such as `/`, `/add`, and `/api/forms` are defined in `backend/backend.js` and `backend/routes/index.js`. Lore links use `/pages/lore.html?page=0` for the introduction and a different `page` number for other lore pages.

@@ -418,6 +418,27 @@ main {
     object-fit: contain;
 }
 
+.character-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.character-grid .record-card {
+    padding: 8px;
+    border-color: transparent;
+    text-align: center;
+}
+
+.character-grid .record-card img {
+    width: 100%;
+    max-height: none;
+    margin-bottom: 4px;
+}
+
+.character-grid .record-card:hover,
+.character-grid .record-card:focus-visible {
+    border-color: #38bdf8;
+}
+
 .record-details {
     display: grid;
     grid-template-columns: minmax(130px, auto) 1fr;

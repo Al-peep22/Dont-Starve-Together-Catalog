@@ -9,6 +9,12 @@ const detailPages = {
     Event: "/pages/World/individual_event.html"
 };
 
+const characterFrames = new Set([
+    "maxwell", "walter", "wanda", "warly", "webber", "wendy", "wes",
+    "wickerbottom", "wigfrid", "willow", "wilson", "winona", "wolfgang",
+    "woodie", "wormwood", "wortox", "wurt", "wx-78"
+]);
+
 function showMessage(container, message) {
     container.replaceChildren();
     const text = document.createElement("p");
@@ -16,7 +22,7 @@ function showMessage(container, message) {
     container.appendChild(text);
 }
 
-function addImage(container, item) {
+function addImage(container, item, decorative = false) {
     if (typeof item.image !== "string" || !item.image) {
         return;
     }
@@ -32,7 +38,7 @@ function addImage(container, item) {
 
     const encodedPath = imagePath.split("/").map(encodeURIComponent).join("/");
     const image = document.createElement("img");
-    image.alt = item.name || "Catalog entry";
+    image.alt = decorative ? "" : item.name || "Catalog entry";
     image.src = isRemoteImage || imagePath.startsWith("/") ? imagePath : `/${encodedPath}`;
     image.addEventListener("error", () => image.remove(), { once: true });
     container.appendChild(image);
@@ -49,6 +55,7 @@ async function getCategoryItems(category) {
 async function loadListPage(page) {
     const list = page.querySelector("[data-record-list]");
     const categories = page.dataset.categories.split(",").map(category => category.trim());
+    const showCharacterFrames = "characterFrames" in page.dataset;
 
     try {
         const groups = await Promise.all(categories.map(async category => ({
@@ -77,13 +84,17 @@ async function loadListPage(page) {
             const card = document.createElement("a");
             card.className = "record-card";
             card.href = `${detailPage}?id=${encodeURIComponent(String(item._id))}`;
-            addImage(card, item);
+            const characterName = typeof item.name === "string" ? item.name.trim().toLowerCase() : "";
+            const image = showCharacterFrames && characterFrames.has(characterName)
+                ? `/images/character/frame_${characterName}.png`
+                : item.image;
+            addImage(card, { ...item, image }, showCharacterFrames);
 
             const title = document.createElement("h2");
             title.textContent = typeof item.name === "string" ? item.name : "Untitled";
             card.appendChild(title);
 
-            if (typeof item.description === "string" && item.description) {
+            if (!showCharacterFrames && typeof item.description === "string" && item.description) {
                 const description = document.createElement("p");
                 description.textContent = item.description;
                 card.appendChild(description);
