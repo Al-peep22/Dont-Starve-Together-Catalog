@@ -25,6 +25,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use("/css", express.static(path.join(frontendDirectory, "css")));
 app.use("/font", express.static(path.join(frontendDirectory, "font")));
 app.use("/images", express.static(path.join(frontendDirectory, "images")));
+app.use("/images", express.static(path.join(projectDirectory, "Frontend", "images")));
 app.use("/js", express.static(path.join(frontendDirectory, "js")));
 app.use("/uploads", express.static(uploadDirectory));
 
