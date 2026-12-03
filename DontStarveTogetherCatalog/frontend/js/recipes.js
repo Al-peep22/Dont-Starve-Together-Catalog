@@ -91,7 +91,7 @@ function groupRecipeIngredients(items, ingredientKeys) {
     return groups;
 }
 
-function setupRecipeFilters(page, items, render) {
+function setupRecipeFilters(page, items, render, initialType = null) {
     const foods = items.filter(item => item._id !== undefined && item._id !== null);
     const controls = page.querySelector("[data-recipe-controls]");
     const search = page.querySelector("[data-recipe-search]");
@@ -120,7 +120,11 @@ function setupRecipeFilters(page, items, render) {
         container.appendChild(label);
     }
 
-    for (const key of ingredients.filter(key => key.startsWith("type:"))) {
+    const typeKey = typeof initialType === "string" && /^[a-z0-9_]+$/i.test(initialType)
+        ? `type:${initialType.toLowerCase()}` : null;
+    const typeKeys = ingredients.filter(key => key.startsWith("type:"));
+    if (typeKey && !typeKeys.includes(typeKey)) typeKeys.push(typeKey);
+    for (const key of typeKeys) {
         addOption(typeOptions, key);
     }
 
@@ -170,16 +174,74 @@ function setupRecipeFilters(page, items, render) {
         }
         update();
     });
+    if (typeKey) {
+        for (const checkbox of typeOptions.querySelectorAll("input[type=checkbox]")) {
+            checkbox.checked = checkbox.value === typeKey;
+        }
+    }
     controls.disabled = false;
     update();
 }
 
+const trimmedFoodImages = new Map();
+
+function trimFoodImage(image) {
+    const source = image.currentSrc || image.src;
+    if (new URL(source, window.location.href).origin !== window.location.origin) return;
+    if (trimmedFoodImages.has(source)) {
+        image.src = trimmedFoodImages.get(source);
+        return;
+    }
+
+    const sample = document.createElement("canvas");
+    const scale = Math.min(1, 128 / Math.max(image.naturalWidth, image.naturalHeight));
+    sample.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    sample.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Unable to inspect food image transparency.");
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    const pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+    let left = sample.width, top = sample.height, right = -1, bottom = -1;
+    for (let y = 0; y < sample.height; y++) {
+        for (let x = 0; x < sample.width; x++) {
+            if (pixels[(y * sample.width + x) * 4 + 3] > 8) {
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+            }
+        }
+    }
+    if (right < 0) return;
+    left = Math.max(0, left - 1);
+    top = Math.max(0, top - 1);
+    right = Math.min(sample.width, right + 2);
+    bottom = Math.min(sample.height, bottom + 2);
+    if (left === 0 && top === 0 && right === sample.width && bottom === sample.height) return;
+
+    const x = left * image.naturalWidth / sample.width;
+    const y = top * image.naturalHeight / sample.height;
+    const width = (right - left) * image.naturalWidth / sample.width;
+    const height = (bottom - top) * image.naturalHeight / sample.height;
+    const output = document.createElement("canvas");
+    const outputScale = Math.min(1, 512 / Math.max(width, height));
+    output.width = Math.max(1, Math.ceil(width * outputScale));
+    output.height = Math.max(1, Math.ceil(height * outputScale));
+    const outputContext = output.getContext("2d");
+    if (!outputContext) throw new Error("Unable to size food image.");
+    outputContext.drawImage(image, x, y, width, height, 0, 0, output.width, output.height);
+    const trimmed = output.toDataURL("image/png");
+    trimmedFoodImages.set(source, trimmed);
+    image.src = trimmed;
+}
+
 function addFoodImage(container, item) {
     const imageName = typeof item.image === "string" ? item.image.trim() : "";
+    const missingName = typeof item.name === "string" && item.name.trim() ? item.name : "image";
     if (!imageName) {
         const message = document.createElement("span");
         message.className = "food-image-missing";
-        message.textContent = "Image unavailable";
+        message.textContent = `Missing ${missingName}`;
         container.appendChild(message);
         return;
     }
@@ -194,8 +256,17 @@ function addFoodImage(container, item) {
     const alternatePath = `/images/food/${folder}/${encodeURIComponent(alternate)}`;
     const image = document.createElement("img");
     image.alt = "";
-    image.src = imagePath;
     let triedAlternate = false;
+    let inspected = false;
+    image.addEventListener("load", () => {
+        if (inspected) return;
+        inspected = true;
+        try {
+            trimFoodImage(image);
+        } catch (error) {
+            console.error(`Unable to size image for ${missingName}:`, error);
+        }
+    });
     image.addEventListener("error", () => {
         if (!triedAlternate && alternate !== imageName) {
             triedAlternate = true;
@@ -204,13 +275,14 @@ function addFoodImage(container, item) {
         }
         image.replaceWith(Object.assign(document.createElement("span"), {
             className: "food-image-missing",
-            textContent: "Image unavailable"
+            textContent: `Missing ${missingName}`
         }));
     });
     container.appendChild(image);
+    image.src = imagePath;
 }
 
-function createFoodCard(item) {
+function createFoodCard(item, foods = []) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "food-card";
@@ -230,7 +302,7 @@ function createFoodCard(item) {
         stats.appendChild(label);
     }
     card.append(title, image, stats);
-    card.addEventListener("click", () => openFoodDialog(item));
+    card.addEventListener("click", () => openFoodDialog(item, foods));
     return card;
 }
 
@@ -252,36 +324,354 @@ function setupFoodDialog() {
     });
 }
 
-function openFoodDialog(item) {
+const foodTypeImages = {
+    filler: "/images/reference/AnyFillerIcon.png",
+    meat: "/images/reference/meat_type.webp",
+    dairy: "/images/food/types/dairy_type.webp",
+    egg: "/images/food/types/egg_type.png",
+    fish: "/images/food/types/fish_type.webp",
+    fruit: "/images/food/types/fruit_type.webp",
+    inedible: "/images/food/types/inedible_type.webp",
+    monster: "/images/food/types/monster_type.webp",
+    sweetener: "/images/food/types/sweetener_type.webp",
+    veggie: "/images/food/types/veggie_type.webp"
+};
+
+function foodLabel(value) {
+    return typeof value === "string" && value.trim() ? value.replace(/_/g, " ") : "unknown";
+}
+
+function foodElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+}
+
+function foodStats(item) {
+    const container = foodElement("div", "food-detail-stats");
+    for (const [stat, icon] of [
+        ["health", "health_icon.webp"], ["hunger", "hunger_icon.webp"],
+        ["sanity", "sanity_icon.webp"], ["spoilTime", "spoil_icon.webp"]
+    ]) {
+        const value = stat === "spoilTime"
+            ? (typeof item.spoilTime === "number" && Number.isFinite(item.spoilTime) ? item.spoilTime : null)
+            : recipeStat(item, stat);
+        const label = stat === "spoilTime" ? "Spoil time (days)" : formatLabel(stat);
+        const statElement = foodElement("span", "food-detail-stat");
+        statElement.setAttribute("aria-label", `${label}: ${value === null ? "not available" : value}`);
+        const image = document.createElement("img");
+        image.src = `/images/reference/${icon}`;
+        image.alt = "";
+        statElement.append(image, foodElement("span", "", value === null ? "?" : String(value)));
+        container.appendChild(statElement);
+    }
+    return container;
+}
+
+function foodSection(title) {
+    const section = foodElement("section", "food-detail-section");
+    section.appendChild(foodElement("h3", "", title));
+    return section;
+}
+
+function addNamedImage(container, name, url) {
+    if (!url) {
+        container.appendChild(foodElement("span", "food-image-missing", `Missing ${name}`));
+        return;
+    }
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = url;
+    image.addEventListener("error", () => {
+        image.replaceWith(foodElement("span", "food-image-missing", `Missing ${name}`));
+    }, { once: true });
+    container.appendChild(image);
+}
+
+function findFoodTarget(id, foods, catalog, currentItem) {
+    if (typeof id !== "string" || !id.trim()) return null;
+    const candidates = [...foods, ...catalog].filter(item => item._id !== undefined && item._id !== null);
+    const exact = candidates.filter(item => String(item._id).toLowerCase() === id.toLowerCase());
+    const key = value => String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const matches = exact.length ? exact : candidates.filter(item => key(item._id) === key(id));
+    if (matches.length !== 1) return null;
+    const target = matches[0];
+    if (String(target._id) === String(currentItem?._id) && target.catalogCategory === currentItem?.catalogCategory) return null;
+    return target;
+}
+
+function foodTargetElement(className, name, target, foods) {
+    let element;
+    if (target && (target.catalogCategory === "Ingredient" || target.catalogCategory === "Recipe")) {
+        element = foodElement("button", className);
+        element.type = "button";
+        element.addEventListener("click", () => openFoodDialog(target, foods));
+    } else if (target && detailPages[target.catalogCategory]) {
+        element = foodElement("a", className);
+        element.href = `${detailPages[target.catalogCategory]}?id=${encodeURIComponent(String(target._id))}`;
+    } else {
+        element = foodElement("div", className);
+    }
+    if (target) element.setAttribute("aria-label", `View ${name} details`);
+    return element;
+}
+
+function foodSlot(entry, foods, restriction = false, currentItem = null) {
+    const id = entry?.food_id || entry?.value || entry?.type;
+    const name = foodLabel(id);
+    const slot = foodElement("div", `food-detail-slot${restriction ? " is-restriction" : ""}`);
+    const food = entry?.food_id && foods.find(item => String(item._id) === entry.food_id);
+    const target = entry?.food_id && findFoodTarget(entry.food_id, foods, [], currentItem);
+    let picture;
+    if (entry?.food_id) {
+        picture = foodTargetElement("food-slot-picture", name, target, foods);
+        addFoodImage(picture, food || { name, image: `${entry.food_id}.webp`, type: "ingredient" });
+        if (!food) {
+            getRelatedCatalog().then(catalog => {
+                const related = findFoodTarget(entry.food_id, foods, catalog, currentItem);
+                if (!related) return;
+                const link = foodTargetElement("food-slot-picture", name, related, foods);
+                link.append(...picture.childNodes);
+                picture.replaceWith(link);
+            }).catch(error => {
+                console.error("Failed to load related catalog entries:", error);
+                const message = foodElement("span", "food-slot-notes", "Unable to load related link.");
+                message.setAttribute("role", "status");
+                slot.appendChild(message);
+            });
+        }
+    } else if (typeof id === "string" && id.trim()) {
+        picture = foodElement("a", "food-slot-picture");
+        picture.href = `/pages/Recipes/recipes.html?type=${encodeURIComponent(id || "")}`;
+        picture.setAttribute("aria-label", `Find recipes using ${name}`);
+        addNamedImage(picture, name, foodTypeImages[id]);
+    } else {
+        picture = foodElement("div", "food-slot-picture");
+        addNamedImage(picture, name, null);
+    }
+    const label = foodElement("span", "food-slot-label", name);
+    slot.append(picture, label);
+    if (typeof entry?.quantity === "number") {
+        slot.appendChild(foodElement("span", "food-slot-quantity", String(entry.quantity)));
+    }
+    const notes = [];
+    if (entry?.xor === true) notes.push("alternative");
+    if (entry?.cookedAllowed === true) notes.push("cooked allowed");
+    if (notes.length) slot.appendChild(foodElement("span", "food-slot-notes", notes.join(", ")));
+    return slot;
+}
+
+let foodSourceImagesRequest;
+let relatedCatalogRequest;
+
+function getRelatedCatalog() {
+    if (!relatedCatalogRequest) {
+        relatedCatalogRequest = Promise.all(["Creature", "Item", "World", "Event"].map(async category =>
+            (await getCategoryItems(category)).map(item => ({ ...item, catalogCategory: category }))
+        )).then(groups => groups.flat()).catch(error => {
+            relatedCatalogRequest = undefined;
+            throw error;
+        });
+    }
+    return relatedCatalogRequest;
+}
+
+function getFoodSourceImages() {
+    if (!foodSourceImagesRequest) {
+        foodSourceImagesRequest = fetch("/api/food-source-images").then(response => {
+            if (!response.ok) throw new Error(`Source image request failed with status ${response.status}`);
+            return response.json();
+        }).catch(error => {
+            foodSourceImagesRequest = undefined;
+            throw error;
+        });
+    }
+    return foodSourceImagesRequest;
+}
+
+function addFoodSources(section, item, foods) {
+    const sources = Array.isArray(item.retrievalSources) ? item.retrievalSources : [];
+    if (!sources.length) {
+        section.appendChild(foodElement("p", "food-detail-empty", "No sources listed."));
+        return;
+    }
+    const status = foodElement("p", "food-detail-empty", "Loading sources...");
+    status.setAttribute("role", "status");
+    section.appendChild(status);
+    Promise.allSettled([getFoodSourceImages(), getRelatedCatalog()]).then(([imageResult, catalogResult]) => {
+        const images = imageResult.status === "fulfilled" ? imageResult.value : {};
+        const catalog = catalogResult.status === "fulfilled" ? catalogResult.value : [];
+        const errors = [];
+        if (imageResult.status === "rejected") {
+            console.error("Failed to load source images:", imageResult.reason);
+            errors.push("source images");
+        }
+        if (catalogResult.status === "rejected") {
+            console.error("Failed to load related catalog entries:", catalogResult.reason);
+            errors.push("related links");
+        }
+        if (errors.length) {
+            status.textContent = `Unable to load ${errors.join(" and ")}.`;
+        } else {
+            status.remove();
+        }
+        const groups = new Map();
+        for (const source of sources) {
+            const name = foodLabel(source?.source_id);
+            const key = String(source?.source_id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+            const image = images[key];
+            const group = image?.group || "Other sources";
+            if (!groups.has(group)) groups.set(group, []);
+            groups.get(group).push({ name, image, id: source?.source_id, relevance: source?.relevance });
+        }
+        for (const group of ["Creatures", "Plants", "Biomes / Events", "Other sources"]) {
+            if (!groups.has(group)) continue;
+            section.appendChild(foodElement("h4", "", group));
+            const slots = foodElement("div", "food-detail-slots");
+            for (const source of groups.get(group)) {
+                const slot = foodElement("div", "food-detail-slot");
+                const target = findFoodTarget(source.id, foods, catalog, item);
+                const picture = foodTargetElement("food-slot-picture", source.name, target, foods);
+                addNamedImage(picture, source.name, source.image?.url);
+                slot.append(picture, foodElement("span", "food-slot-label", source.name));
+                if (typeof source.relevance === "string" && source.relevance.trim()) {
+                    slot.appendChild(foodElement("span", "food-slot-notes", source.relevance));
+                }
+                slots.appendChild(slot);
+            }
+            section.appendChild(slots);
+        }
+    });
+}
+
+function preparationTool(id, url, relevance, target, foods) {
+    const wrapper = foodElement("span", "food-preparation-tool-wrap");
+    const tool = foodTargetElement("food-preparation-tool", foodLabel(id), target, foods);
+    if (!target) tool.tabIndex = 0;
+    tool.setAttribute("aria-label", `${foodLabel(id)}: ${relevance}`);
+    addNamedImage(tool, "preparation tool", url);
+    wrapper.append(tool, foodElement("span", "food-preparation-description", relevance));
+    return wrapper;
+}
+
+function addFoodPreparation(section, item, foods) {
+    const preparations = foods.flatMap(food => (Array.isArray(food.retrievalSources) ? food.retrievalSources : [])
+        .filter(source => source?.source_id === item._id &&
+            typeof source.relevance === "string" && /\b(cook|cooked|dry|dried)\b/i.test(source.relevance))
+        .map(source => ({ food, relevance: source.relevance })));
+    if (!preparations.length) {
+        section.appendChild(foodElement("p", "food-detail-empty", "No preparation listed."));
+        return;
+    }
+    for (const preparation of preparations) {
+        const row = foodElement("div", "food-preparation");
+        const before = foodElement("div", "food-slot-picture");
+        const target = findFoodTarget(String(preparation.food._id), foods, [], item);
+        const after = foodTargetElement("food-slot-picture", preparation.food.name || "prepared food", target, foods);
+        addFoodImage(before, item);
+        addFoodImage(after, preparation.food);
+        const toolId = /\bcampfire\b/i.test(preparation.relevance) ? "campfire" :
+            /\bdrying rack\b/i.test(preparation.relevance) ? "drying_rack" : null;
+        const toolUrl = toolId ? `/images/items/structures/${toolId}.${toolId === "campfire" ? "png" : "webp"}` : null;
+        const tool = preparationTool(toolId, toolUrl, preparation.relevance, null, foods);
+        row.append(before, foodElement("span", "food-preparation-arrow"), tool,
+            foodElement("span", "food-preparation-arrow"), after);
+        section.appendChild(row);
+        if (toolId) {
+            getRelatedCatalog().then(catalog => {
+                const toolTarget = findFoodTarget(toolId, foods, catalog, item);
+                if (toolTarget) tool.replaceWith(preparationTool(toolId, toolUrl, preparation.relevance, toolTarget, foods));
+            }).catch(error => {
+                console.error("Failed to load preparation links:", error);
+                const message = foodElement("p", "food-detail-empty", "Unable to load preparation links.");
+                message.setAttribute("role", "status");
+                section.appendChild(message);
+            });
+        }
+    }
+}
+
+function openFoodDialog(item, foods = []) {
     const dialog = document.querySelector("[data-food-dialog]");
     const detail = dialog.querySelector("[data-food-detail]");
     detail.replaceChildren();
 
-    const heading = document.createElement("div");
-    heading.className = "title-with-favorite";
-    const title = document.createElement("h2");
-    title.id = "food-dialog-title";
-    title.textContent = typeof item.name === "string" ? item.name : "Untitled";
-    heading.appendChild(title);
-    if (item.catalogCategory === "Recipe") {
-        const favorite = document.createElement("div");
-        favorite.className = "favorite-control";
-        heading.appendChild(favorite);
-        setupFavorite(favorite, "Recipe", String(item._id), title.textContent);
-    }
-    const image = document.createElement("div");
-    image.className = "food-dialog-image";
+    const isIngredient = item.catalogCategory === "Ingredient" || item.type === "ingredient";
+    detail.className = isIngredient ? "food-detail ingredient-detail" : "food-detail recipe-detail";
+    const hero = foodElement("div", "food-detail-hero");
+    const image = foodElement("div", "food-dialog-image");
     addFoodImage(image, item);
+    const title = foodElement("h2", "food-detail-title", typeof item.name === "string" ? item.name : "Untitled");
+    title.id = "food-dialog-title";
+    const heading = foodElement("div", "food-detail-heading");
+    heading.appendChild(title);
+    if (item.catalogCategory === "Recipe" || item.catalogCategory === "Ingredient") {
+        const favorite = document.createElement("div");
+        favorite.className = "favorite-control food-detail-favorite";
+        detail.appendChild(favorite);
+        setupFavorite(favorite, item.catalogCategory, String(item._id), title.textContent);
+    }
+    if (typeof item.description === "string" && item.description.trim()) {
+        heading.appendChild(foodElement("p", "food-detail-description", item.description));
+    }
+    hero.append(image, heading, foodStats(item));
+    detail.appendChild(hero);
+
+    if (isIngredient) {
+        const values = foodSection("Food value");
+        const slots = foodElement("div", "food-detail-slots");
+        for (const value of Array.isArray(item.foodValues) ? item.foodValues : []) {
+            if (typeof value?.value === "string" && value.value.trim().toLowerCase() === "filler") continue;
+            slots.appendChild(foodSlot(value, foods, false, item));
+        }
+        if (!slots.childElementCount) slots.appendChild(foodElement("p", "food-detail-empty", "No food values listed."));
+        values.appendChild(slots);
+        detail.appendChild(values);
+        const sources = foodSection("Sources");
+        detail.appendChild(sources);
+        addFoodSources(sources, item, foods);
+        const preparation = foodSection("Preparation");
+        addFoodPreparation(preparation, item, foods);
+        detail.appendChild(preparation);
+    } else {
+        for (const [titleText, entries, restriction] of [
+            ["Ingredients", item.ingredients, false], ["Restrictions", item.restrictions, true]
+        ]) {
+            const section = foodSection(titleText);
+            const slots = foodElement("div", "food-detail-slots");
+            for (const entry of Array.isArray(entries) ? entries : []) {
+                slots.appendChild(foodSlot(entry, foods, restriction, item));
+            }
+            if (!slots.childElementCount) {
+                slots.appendChild(foodElement("p", "food-detail-empty", restriction ? "No restrictions listed." : "No ingredients listed."));
+            }
+            section.appendChild(slots);
+            detail.appendChild(section);
+        }
+        if (item.warlyRecipe === true) {
+            detail.appendChild(foodElement("p", "food-detail-note", "Warly recipe"));
+        }
+    }
+
+    const more = foodElement("details", "food-detail-more");
+    more.appendChild(foodElement("summary", "", "More details"));
     const fields = document.createElement("dl");
     fields.className = "record-details";
     for (const [key, value] of Object.entries(item)) {
-        if (["_id", "name", "image", "catalogCategory"].includes(key)) continue;
+        if (["_id", "name", "image", "catalogCategory", "stats", "health", "hunger", "sanity",
+            "spoilTime", "description"].includes(key)) continue;
+        if (isIngredient && ["foodValues", "retrievalSources"].includes(key)) continue;
+        if (!isIngredient && ["ingredients", "restrictions"].includes(key)) continue;
         const term = document.createElement("dt");
         term.textContent = formatLabel(key);
         const description = document.createElement("dd");
         description.append(renderValue(value));
         fields.append(term, description);
     }
-    detail.append(heading, image, fields);
-    dialog.showModal();
+    more.appendChild(fields);
+    detail.appendChild(more);
+    if (!dialog.open) dialog.showModal();
+    else dialog.querySelector("[data-food-close]").focus();
+    dialog.scrollTop = 0;
 }

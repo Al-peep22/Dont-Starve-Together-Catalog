@@ -20,6 +20,7 @@ const detailPages = {
     Creature: "/pages/Creatures/individual_creatures.html",
     Item: "/pages/Items/individual_item.html",
     Recipe: "/pages/Recipes/individual_recipe.html",
+    Ingredient: "/pages/Recipes/recipes.html",
     World: "/pages/World/individual_world.html",
     Event: "/pages/World/individual_event.html"
 };
@@ -287,6 +288,8 @@ router.post("/api/favorites", loadOptionalUser, requireUser, async (req, res, ne
             return res.status(400).json({ error: "Lore favorite id must be a page number." });
         }
         url = `/pages/lore.html?page=${pageNumber}`;
+    } else if (category === "Ingredient") {
+        url = `${detailPages.Ingredient}?food=Ingredient&id=${encodeURIComponent(id)}`;
     } else {
         url = `${detailPages[category]}?id=${encodeURIComponent(id)}`;
     }
@@ -429,6 +432,50 @@ router.get("/api/forms", async (req, res) => {
     } catch (err) {
         console.error("Error loading forms:", err);
         res.status(500).json({ error: "Failed to load catalog." });
+    }
+});
+
+router.get("/api/food-source-images", (req, res, next) => {
+    try {
+        const imageRoot = path.join(__dirname, "..", "..", "frontend", "images");
+        const groups = [
+            ["creatures", "Creatures"],
+            [path.join("world", "plants"), "Plants"],
+            [path.join("world", "biomes"), "Biomes / Events"],
+            [path.join("items", "structures"), "Other sources"],
+            [path.join("food", "ingredients"), "Other sources"]
+        ];
+        const images = {};
+        function visit(directory, relative, group) {
+            let entries;
+            try {
+                entries = fs.readdirSync(directory, { withFileTypes: true });
+            } catch (error) {
+                if (error.code === "ENOENT") return;
+                throw error;
+            }
+            for (const entry of entries) {
+                const child = path.join(directory, entry.name);
+                const childRelative = path.join(relative, entry.name);
+                if (entry.isDirectory()) {
+                    visit(child, childRelative, group);
+                } else if (entry.isFile() && /\.(png|webp|jpe?g|gif)$/i.test(entry.name)) {
+                    const key = path.parse(entry.name).name.toLowerCase().replace(/[^a-z0-9]/g, "");
+                    if (!Object.hasOwn(images, key)) {
+                        images[key] = {
+                            group,
+                            url: `/images/${childRelative.split(path.sep).map(encodeURIComponent).join("/")}`
+                        };
+                    }
+                }
+            }
+        }
+        for (const [directory, group] of groups) {
+            visit(path.join(imageRoot, directory), directory, group);
+        }
+        res.json(images);
+    } catch (error) {
+        next(error);
     }
 });
 

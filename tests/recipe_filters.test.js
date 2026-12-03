@@ -106,6 +106,57 @@ test("initializing food filters renders the list and enables controls", () => {
     assert.equal(elements["[data-recipe-controls]"].disabled, false);
 });
 
+test("a food type link initializes the matching recipe filter, including types without matches", () => {
+    function run(type) {
+        const typeOptions = { children: [], appendChild(node) { this.children.push(node); } };
+        typeOptions.querySelectorAll = () => typeOptions.children.map(label => label.children[0]);
+        const options = {
+            addEventListener() {},
+            querySelectorAll: selector => selector === "input:checked"
+                ? typeOptions.querySelectorAll().filter(input => input.checked) : typeOptions.querySelectorAll()
+        };
+        const elements = {
+            "[data-recipe-controls]": {},
+            "[data-recipe-search]": { value: "", addEventListener() {} },
+            "[data-recipe-sort]": { value: "name", addEventListener() {} },
+            "[data-recipe-options]": options,
+            "[data-type-options]": typeOptions,
+            "[data-ingredient-options]": {},
+            "[data-type-summary]": {},
+            "[data-ingredient-summary]": {},
+            "[data-recipe-count]": {},
+            "[data-clear-ingredients]": { addEventListener() {} }
+        };
+        context.document = {
+            createElement: tag => ({
+                tagName: tag, children: [],
+                append(...nodes) { this.children.push(...nodes); },
+                appendChild(node) { this.children.push(node); }
+            }),
+            createTextNode: text => ({ textContent: text })
+        };
+        let results;
+        context.setupRecipeFilters({ querySelector: selector => elements[selector] }, [
+            { _id: "dish", name: "Dish", catalogCategory: "Recipe", ingredients: [{ type: "meat" }] },
+            { _id: "food", name: "Food", catalogCategory: "Ingredient" }
+        ], value => { results = value; }, type);
+        return { results: names(results), selected: typeOptions.querySelectorAll().filter(input => input.checked).map(input => input.value) };
+    }
+    assert.deepEqual(run("MEAT"), { results: ["Dish"], selected: ["type:meat"] });
+    assert.deepEqual(run("fruit"), { results: [], selected: ["type:fruit"] });
+});
+
+test("related boxes link only to uniquely available entries other than the current food", () => {
+    const carrot = { _id: "carrot", catalogCategory: "Ingredient" };
+    const creature = { _id: "bunny_man", catalogCategory: "Creature" };
+    assert.equal(context.findFoodTarget("carrot", [carrot], [], carrot), null);
+    assert.equal(context.findFoodTarget("missing", [carrot], [creature], carrot), null);
+    assert.equal(context.findFoodTarget("bunnyman", [carrot], [creature], carrot), creature);
+    assert.equal(context.findFoodTarget("bunnyman", [], [
+        creature, { _id: "bunny_man", catalogCategory: "Item" }
+    ], carrot), null);
+});
+
 test("food dialog closes on its button, Escape, or a backdrop click", () => {
     const listeners = {};
     let closes = 0;
@@ -151,9 +202,113 @@ test("food cards center the image and display health, hunger and sanity in order
     image.listeners.error();
     assert.equal(image.src, "/images/food/ingredients/carrot.webp");
     image.listeners.error();
-    assert.equal(image.replacement.textContent, "Image unavailable");
+    assert.equal(image.replacement.textContent, "Missing Carrot");
     assert.deepEqual(card.children[2].children.map(stat => stat.textContent), ["1", "12", "0"]);
     assert.deepEqual(card.children[2].children.map(stat => stat.attributes["aria-label"]), [
         "health: 1", "hunger: 12", "sanity: 0"
     ]);
+});
+
+test("ingredient and recipe details display their own data and available preparation", async () => {
+    function element(tagName) {
+        return {
+            tagName, children: [], attributes: {}, listeners: {}, textContent: "",
+            append(...nodes) { for (const node of nodes) this.appendChild(node); },
+            appendChild(node) { node.parent = this; this.children.push(node); },
+            replaceChildren() { this.children = []; },
+            remove() { this.parent.children = this.parent.children.filter(child => child !== this); },
+            replaceWith(node) {
+                node.parent = this.parent;
+                this.parent.children[this.parent.children.indexOf(this)] = node;
+            },
+            addEventListener(name, callback) { this.listeners[name] = callback; },
+            setAttribute(name, value) { this.attributes[name] = value; },
+            get childElementCount() { return this.children.length; }
+        };
+    }
+    function text(node) {
+        return [node.textContent, ...node.children.map(text)].join(" ");
+    }
+    const detail = element("div");
+    const dialog = {
+        querySelector: selector => selector === "[data-food-close]" ? { focus() {} } : detail,
+        showModal() { this.open = true; }
+    };
+    context.document = { querySelector: () => dialog, createElement: element };
+    context.formatLabel = value => value;
+    context.renderValue = value => element(String(value));
+    context.setupFavorite = () => {};
+    context.detailPages = { Creature: "/pages/Creatures/individual_creatures.html", Item: "/pages/Items/individual_item.html" };
+    context.getCategoryItems = async category => category === "Item" ? [{ _id: "campfire", name: "Campfire" }] : [];
+    context.fetch = async () => ({
+        ok: true,
+        json: async () => ({ carrotplant: { group: "Plants", url: "/images/world/plants/carrot_plant.webp" } })
+    });
+
+    const carrot = {
+        _id: "carrot", name: "Carrot", catalogCategory: "Ingredient",
+        image: "carrot.png", stats: { health: 1, hunger: 12, sanity: 0 }, spoilTime: 10,
+        foodValues: [{ value: "filler", quantity: 1 }, { value: "veggie", quantity: 1 }],
+        retrievalSources: [{ source_id: "carrot_plant", relevance: "harvest it" }]
+    };
+    const cooked = {
+        _id: "cooked_carrot", name: "Cooked Carrot", catalogCategory: "Ingredient",
+        image: "cooked_carrot.png", retrievalSources: [{ source_id: "carrot", relevance: "Cook a carrot on a campfire" }]
+    };
+    context.openFoodDialog(carrot, [carrot, cooked]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(detail.className, "food-detail ingredient-detail");
+    assert.match(text(detail), /Food value.*veggie.*1.*Sources.*Plants.*carrot plant.*Preparation.*Cook a carrot/s);
+    assert.doesNotMatch(text(detail), /filler/);
+    assert.equal(detail.children[1].children[2].children[3].attributes["aria-label"], "Spoil time (days): 10");
+    const valuePicture = detail.children[2].children[1].children[0].children[0];
+    assert.equal(valuePicture.href, "/pages/Recipes/recipes.html?type=veggie");
+    const preparation = detail.children[4].children[1];
+    assert.equal(preparation.children[0].tagName, "div");
+    assert.equal(preparation.children[2].children[0].href, "/pages/Items/individual_item.html?id=campfire");
+    assert.equal(preparation.children[4].tagName, "button");
+    preparation.children[4].listeners.click();
+    assert.equal(detail.children[1].children[1].children[0].textContent, "Cooked Carrot");
+
+    context.openFoodDialog({
+        _id: "dish", name: "Dish", catalogCategory: "Recipe",
+        ingredients: [{ food_id: "carrot", quantity: 2, cookedAllowed: true, xor: true }],
+        restrictions: [{ type: "inedible" }]
+    }, [carrot, cooked]);
+    assert.equal(detail.className, "food-detail recipe-detail");
+    assert.match(text(detail), /Ingredients.*carrot.*2.*alternative, cooked allowed.*Restrictions.*inedible/s);
+    assert.equal(dialog.open, true);
+});
+
+test("food image sizing removes transparent margins without stretching the image", () => {
+    const pixels = new Uint8ClampedArray(10 * 10 * 4);
+    for (let y = 4; y <= 5; y++) {
+        for (let x = 4; x <= 5; x++) pixels[(y * 10 + x) * 4 + 3] = 255;
+    }
+    const canvases = [];
+    context.window = { location: { href: "http://example.test/", origin: "http://example.test" } };
+    context.URL = URL;
+    context.document = {
+        createElement(tag) {
+            assert.equal(tag, "canvas");
+            const canvas = {
+                getContext: () => ({
+                    drawImage(...args) { canvas.drawArgs = args; },
+                    getImageData: () => ({ data: pixels })
+                }),
+                toDataURL: () => "data:image/png;base64,trimmed"
+            };
+            canvases.push(canvas);
+            return canvas;
+        }
+    };
+    const image = {
+        src: "http://example.test/test-food.png", currentSrc: "http://example.test/test-food.png",
+        naturalWidth: 10, naturalHeight: 10
+    };
+    context.trimFoodImage(image);
+    assert.equal(image.src, "data:image/png;base64,trimmed");
+    assert.equal(canvases[1].width, 4);
+    assert.equal(canvases[1].height, 4);
+    assert.deepEqual(canvases[1].drawArgs.slice(1, 5), [3, 3, 4, 4]);
 });

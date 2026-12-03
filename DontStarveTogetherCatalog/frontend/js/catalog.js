@@ -5,6 +5,7 @@ const detailPages = {
     Creature: "/pages/Creatures/individual_creatures.html",
     Item: "/pages/Items/individual_item.html",
     Recipe: "/pages/Recipes/individual_recipe.html",
+    Ingredient: "/pages/Recipes/recipes.html",
     World: "/pages/World/individual_world.html",
     Event: "/pages/World/individual_event.html"
 };
@@ -68,7 +69,7 @@ function renderList(page, items, emptyMessage = "No entries in this group yet.")
     for (const item of items) {
         if ("recipeFilters" in page.dataset) {
             if (item._id !== undefined && item._id !== null) {
-                list.appendChild(createFoodCard(item));
+                list.appendChild(createFoodCard(item, page.foodItems));
             }
             continue;
         }
@@ -124,8 +125,18 @@ async function loadListPage(page) {
         }
 
         if ("recipeFilters" in page.dataset) {
+            page.foodItems = items;
             setupFoodDialog();
-            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes or ingredients match your filters."));
+            const params = new URLSearchParams(window.location.search);
+            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes or ingredients match your filters."), params.get("type"));
+            if (params.get("food") === "Ingredient" && params.has("id")) {
+                const item = items.find(food => food.catalogCategory === "Ingredient" && String(food._id) === params.get("id"));
+                if (item) {
+                    openFoodDialog(item, items);
+                } else {
+                    page.querySelector("[data-recipe-count]").textContent = "The selected ingredient could not be found.";
+                }
+            }
         } else {
             items.sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
             renderList(page, items);

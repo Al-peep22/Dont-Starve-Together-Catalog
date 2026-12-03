@@ -94,6 +94,15 @@ test("account routes require sessions and persist favorites through sign-in", as
     const ingredients = await fetch(base + "/api/forms?category=Ingredient");
     assert.equal(ingredients.status, 200);
     assert.deepEqual(await ingredients.json(), [{ name: "Carrot", catalogCategory: "Ingredient" }]);
+    const sourceImages = await fetch(base + "/api/food-source-images");
+    assert.equal(sourceImages.status, 200);
+    const imageMap = await sourceImages.json();
+    assert.deepEqual(imageMap.carrotplant, {
+        group: "Plants", url: "/images/world/plants/carrot_plant.webp"
+    });
+    assert.deepEqual(imageMap.bunnyman, {
+        group: "Creatures", url: "/images/creatures/cave/bunnyman.png"
+    });
 
     const anonymous = await post("/api/favorites", { category: "Lore", id: "2", name: "Story" });
     assert.equal(anonymous.status, 401);
@@ -179,4 +188,17 @@ test("account routes require sessions and persist favorites through sign-in", as
         body: JSON.stringify({ category: "Lore", id: "2" })
     });
     assert.deepEqual(await removal.json(), []);
+
+    const ingredientFavorite = await post("/api/favorites", {
+        category: "Ingredient", id: "carrot & greens", name: "Carrot"
+    }, newCookie);
+    assert.equal(ingredientFavorite.status, 200);
+    assert.equal((await ingredientFavorite.json())[0].url,
+        "/pages/Recipes/recipes.html?food=Ingredient&id=carrot%20%26%20greens");
+    const ingredientRemoval = await fetch(base + "/api/favorites", {
+        method: "DELETE",
+        headers: { ...headers, Cookie: newCookie },
+        body: JSON.stringify({ category: "Ingredient", id: "carrot & greens" })
+    });
+    assert.deepEqual(await ingredientRemoval.json(), []);
 });
