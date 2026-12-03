@@ -50,3 +50,18 @@ test("lore pages navigate over gaps and return to the introduction", async t => 
     assert.equal(last.nextPage, null);
     assert.equal((await service.getLorePage(3)).page, null);
 });
+
+test("ingredient catalog entries are loaded from their own collection", async t => {
+    t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
+    t.mock.method(MongoClient.prototype, "db", () => ({
+        collection(name) {
+            assert.equal(name, "ingredients");
+            return { find: () => ({ toArray: async () => [{ _id: "carrot", name: "Carrot" }] }) };
+        }
+    }));
+    t.mock.method(MongoClient.prototype, "close", async () => {});
+
+    assert.deepEqual(await new AppService().getForms("Ingredient"), [
+        { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient" }
+    ]);
+});

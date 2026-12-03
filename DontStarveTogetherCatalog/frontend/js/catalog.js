@@ -58,6 +58,12 @@ function renderList(page, items, emptyMessage = "No entries in this group yet.")
     list.replaceChildren();
 
     for (const item of items) {
+        if ("recipeFilters" in page.dataset) {
+            if (item._id !== undefined && item._id !== null) {
+                list.appendChild(createFoodCard(item));
+            }
+            continue;
+        }
         const detailPage = detailPages[item.catalogCategory];
         if (!detailPage || item._id === undefined || item._id === null) {
             continue;
@@ -80,13 +86,6 @@ function renderList(page, items, emptyMessage = "No entries in this group yet.")
             const description = document.createElement("p");
             description.textContent = item.description;
             card.appendChild(description);
-        }
-
-        if ("recipeFilters" in page.dataset) {
-            const stats = document.createElement("p");
-            stats.className = "recipe-card-stats";
-            stats.textContent = recipeStatSummary(item);
-            card.appendChild(stats);
         }
 
         list.appendChild(card);
@@ -117,7 +116,8 @@ async function loadListPage(page) {
         }
 
         if ("recipeFilters" in page.dataset) {
-            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes match your filters."));
+            setupFoodDialog();
+            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes or ingredients match your filters."));
         } else {
             items.sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
             renderList(page, items);

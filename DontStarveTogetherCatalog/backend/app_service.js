@@ -12,6 +12,7 @@ const VALID_COLLECTIONS = {
     Creature: "creatures",
     Item: "items",
     Recipe: "recipes",
+    Ingredient: "ingredients",
     World: "world",
     Event: "world"
 };

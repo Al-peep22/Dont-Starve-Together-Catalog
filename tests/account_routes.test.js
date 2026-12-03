@@ -45,7 +45,12 @@ test("account routes require sessions and persist favorites through sign-in", as
     const appServicePath = require.resolve("../DontStarveTogetherCatalog/backend/app_service");
     const routerPath = require.resolve("../DontStarveTogetherCatalog/backend/routes/index");
     require.cache[userServicePath] = { id: userServicePath, filename: userServicePath, loaded: true, exports: FakeUserService };
-    require.cache[appServicePath] = { id: appServicePath, filename: appServicePath, loaded: true, exports: class {} };
+    require.cache[appServicePath] = {
+        id: appServicePath, filename: appServicePath, loaded: true,
+        exports: class {
+            async getForms(category) { return [{ name: "Carrot", catalogCategory: category }]; }
+        }
+    };
     t.after(() => {
         delete require.cache[userServicePath];
         delete require.cache[appServicePath];
@@ -66,6 +71,10 @@ test("account routes require sessions and persist favorites through sign-in", as
         headers: cookie ? { ...headers, Cookie: cookie } : headers,
         body: JSON.stringify(body)
     });
+
+    const ingredients = await fetch(base + "/api/forms?category=Ingredient");
+    assert.equal(ingredients.status, 200);
+    assert.deepEqual(await ingredients.json(), [{ name: "Carrot", catalogCategory: "Ingredient" }]);
 
     const anonymous = await post("/api/favorites", { category: "Lore", id: "2", name: "Story" });
     assert.equal(anonymous.status, 401);

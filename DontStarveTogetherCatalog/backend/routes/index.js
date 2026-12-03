@@ -10,7 +10,7 @@ const UserService = require("../user_service");
 
 const service = new AppService();
 const userService = new UserService();
-const validCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe", "World", "Event"]);
+const validCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe", "Ingredient", "World", "Event"]);
 const formCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe"]);
 // Match the detail URL mapping in frontend/js/catalog.js when changing routes.
 const detailPages = {

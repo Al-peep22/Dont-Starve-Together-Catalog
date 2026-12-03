@@ -8,14 +8,14 @@
 </head>
 <body>
     <div data-site-header data-page-title="Recipes"></div>
-    <main data-catalog-page="list" data-categories="Recipe" data-recipe-filters>
-        <h1>Recipes</h1>
-        <p>Select a recipe to view its details.</p>
+    <main data-catalog-page="list" data-categories="Recipe,Ingredient" data-recipe-filters>
+        <h1>Recipes and ingredients</h1>
+        <p>Select a recipe or ingredient to view its details.</p>
         <fieldset class="recipe-filters" data-recipe-controls disabled>
             <legend>Find recipes</legend>
-            <label for="recipe-search">Search by recipe name</label>
-            <input id="recipe-search" type="search" data-recipe-search placeholder="Search recipes">
-            <label for="recipe-sort">Sort recipes</label>
+            <label for="recipe-search">Search by name</label>
+            <input id="recipe-search" type="search" data-recipe-search placeholder="Search recipes and ingredients">
+            <label for="recipe-sort">Sort recipes and ingredients</label>
             <select id="recipe-sort" data-recipe-sort>
                 <option value="name">Name</option>
                 <option value="health">Best for health</option>
@@ -23,7 +23,7 @@
                 <option value="hunger">Best for hunger</option>
                 <option value="overall">Best overall</option>
             </select>
-            <p class="recipe-filter-help">Matches all selections, including listed alternatives. Mutually exclusive alternatives cannot be combined. Food value types only match listed recipe requirements, not individual foods.</p>
+            <p class="recipe-filter-help">Selecting ingredients or food value types shows matching recipes only. Matches all selections, including listed alternatives. Mutually exclusive alternatives cannot be combined. Food value types only match listed recipe requirements, not individual foods.</p>
             <div class="ingredient-filter" data-recipe-options>
                 <details>
                     <summary data-type-summary>Food value types</summary>
@@ -39,9 +39,16 @@
             <p class="recipe-filter-help">Overall adds health, sanity, and hunger. Recipes with missing stats appear last when sorting by stats.</p>
         </fieldset>
         <p data-recipe-count role="status" aria-live="polite"></p>
-        <div class="record-grid" data-record-list aria-live="polite">Loading recipes...</div>
+        <div class="record-grid food-grid" data-record-list aria-live="polite">Loading recipes and ingredients...</div>
     </main>
+    <dialog class="food-dialog" data-food-dialog aria-labelledby="food-dialog-title">
+        <div class="food-dialog-content">
+            <button type="button" class="food-dialog-close" data-food-close aria-label="Close details" autofocus>&times;</button>
+            <div data-food-detail></div>
+        </div>
+    </dialog>
     <script src="/js/header.js" defer></script>
+    <script src="/js/favorites.js" defer></script>
     <script src="/js/recipes.js" defer></script>
     <script src="/js/catalog.js" defer></script>
 </body>
