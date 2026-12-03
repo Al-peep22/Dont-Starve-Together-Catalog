@@ -71,3 +71,103 @@ test("large searches report when the work limit prevents a complete answer", () 
     assert.equal(result.matches.has(high), true);
     assert.equal(result.incomplete, true);
 });
+
+test("fridge browsing adds items, groups saved quantities, and recovers from save errors", async () => {
+    function element() {
+        return {
+            children: [], listeners: {}, attributes: {}, textContent: "", hidden: false,
+            append(...nodes) { this.children.push(...nodes); },
+            appendChild(node) { this.children.push(node); },
+            replaceChildren() { this.children = []; this.textContent = ""; },
+            addEventListener(event, listener) { this.listeners[event] = listener; },
+            setAttribute(name, value) { this.attributes[name] = value; }
+        };
+    }
+    const selectors = [
+        "fields", "grid", "back", "browse-label", "list", "enabled", "status",
+        "feedback", "door", "door-label", "signin"
+    ];
+    const elements = Object.fromEntries(selectors.map(name => [`[data-fridge-${name}]`, element()]));
+    const section = { querySelector: selector => elements[selector] };
+    const items = [
+        { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient",
+            foodValues: [{ value: "filler", quantity: 1 }, { value: "veggie", quantity: 1 }] },
+        { _id: "fish", name: "Fish", catalogCategory: "Ingredient",
+            foodValues: [{ value: "meat", quantity: 0.5 }, { value: "fish", quantity: 0.5 }] },
+        { _id: "seed", name: "Seed", catalogCategory: "Ingredient",
+            foodValues: [{ value: "filler", quantity: 1 }] }
+    ];
+    let saved = [{ id: "carrot", quantity: 2 }];
+    let failSave = false;
+    let timer;
+    const ui = vm.createContext({
+        document: { createElement: element },
+        setTimeout: callback => { timer = callback; return 1; },
+        clearTimeout() {},
+        console: { error() {} },
+        fetch: async (url, options) => {
+            if (url === "/api/auth/me") return { ok: true, json: async () => ({ user: {} }) };
+            if (options?.method === "PUT") {
+                if (failSave) return { ok: false, status: 500 };
+                saved = JSON.parse(options.body).fridge;
+            }
+            return { ok: true, json: async () => saved };
+        }
+    });
+    vm.runInContext(fs.readFileSync(path.join(
+        __dirname, "..", "DontStarveTogetherCatalog", "frontend", "js", "recipes.js"
+    ), "utf8"), ui);
+    vm.runInContext(script, ui);
+    ui.addNamedImage = (container, name) => { container.textContent = name; };
+    ui.addFoodImage = (container, food) => { container.textContent = food.name; };
+    ui.setupFridge({ querySelector: () => section }, items, () => {});
+    await new Promise(resolve => setImmediate(resolve));
+
+    const grid = elements["[data-fridge-grid]"];
+    assert.deepEqual(grid.children.map(button => button.attributes["aria-label"]), [
+        "Browse fish ingredients", "Browse meat ingredients", "Browse veggie ingredients",
+        "Browse other / unknown ingredients"
+    ]);
+    assert.equal(elements["[data-fridge-back]"].hidden, true);
+    grid.children[0].listeners.click();
+    assert.equal(elements["[data-fridge-back]"].hidden, false);
+    assert.equal(grid.children[0].attributes["aria-label"], "Add Fish to fridge");
+    grid.children[0].listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements["[data-fridge-feedback]"].textContent, "Fish added to your fridge.");
+    timer();
+    assert.equal(elements["[data-fridge-feedback]"].textContent, "");
+    grid.children[0].listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }, { id: "fish", quantity: 2 }]);
+    const list = elements["[data-fridge-list]"];
+    assert.deepEqual(list.children.filter((_, index) => index % 2 === 0).map(heading => heading.textContent),
+        ["fish", "meat", "veggie"]);
+    assert.equal(list.children[1].children[0].children[1].value, "2");
+    assert.equal(list.children[3].children[0].children[1].value, "2");
+    const quantity = list.children[1].children[0].children[1];
+    quantity.value = "5";
+    quantity.listeners.change();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(saved.find(entry => entry.id === "fish").quantity, 5);
+    assert.equal(list.children[3].children[0].children[1].value, "5");
+
+    failSave = true;
+    grid.children[0].listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements["[data-fridge-status]"].textContent, "Unable to save fridge (status 500).");
+    assert.equal(saved.find(entry => entry.id === "fish").quantity, 5);
+    failSave = false;
+    list.children[1].children[0].children[2].listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }]);
+    assert.deepEqual(list.children.filter((_, index) => index % 2 === 0).map(heading => heading.textContent), ["veggie"]);
+    elements["[data-fridge-back]"].listeners.click();
+    assert.equal(elements["[data-fridge-back]"].hidden, true);
+    elements["[data-fridge-door]"].open = true;
+    elements["[data-fridge-door]"].listeners.toggle();
+    assert.equal(elements["[data-fridge-door-label]"].textContent, "Close fridge door");
+    elements["[data-fridge-door]"].open = false;
+    elements["[data-fridge-door]"].listeners.toggle();
+    assert.equal(elements["[data-fridge-door-label]"].textContent, "Open fridge door");
+});

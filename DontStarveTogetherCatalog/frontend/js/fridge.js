@@ -122,22 +122,79 @@ function craftableFridgeRecipes(recipes, ingredients, fridge) {
 function setupFridge(page, foods, onChange) {
     const section = page.querySelector("[data-fridge]");
     const fields = section.querySelector("[data-fridge-fields]");
-    const select = section.querySelector("[data-fridge-ingredient]");
-    const quantity = section.querySelector("[data-fridge-quantity]");
+    const grid = section.querySelector("[data-fridge-grid]");
+    const back = section.querySelector("[data-fridge-back]");
+    const browseLabel = section.querySelector("[data-fridge-browse-label]");
     const list = section.querySelector("[data-fridge-list]");
     const enabled = section.querySelector("[data-fridge-enabled]");
     const status = section.querySelector("[data-fridge-status]");
+    const feedback = section.querySelector("[data-fridge-feedback]");
+    const door = section.querySelector("[data-fridge-door]");
     const inventory = foods.filter(food => food.catalogCategory === "Ingredient" && food._id != null)
         .sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
+    const inventoryByKey = new Map(inventory.map(food => [`food:${String(food._id).trim().toLowerCase()}`, food]));
     let fridge = [];
+    let feedbackTimer;
     const recipes = foods.filter(food => food.catalogCategory === "Recipe" && food.type !== "ingredient");
     let result = { matches: new Set(), incomplete: false };
 
-    for (const food of inventory) {
-        const option = document.createElement("option");
-        option.value = String(food._id);
-        option.textContent = food.name || String(food._id);
-        select.appendChild(option);
+    function groups(keys) {
+        return [...groupRecipeIngredients(inventory, keys, false)].sort(([left], [right]) => {
+            if (left === "other / unknown") return 1;
+            if (right === "other / unknown") return -1;
+            return left.localeCompare(right);
+        });
+    }
+
+    function showTypes() {
+        grid.replaceChildren();
+        back.hidden = true;
+        browseLabel.textContent = "Choose a food type.";
+        for (const [type, keys] of groups([...inventoryByKey.keys()])) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "fridge-grid-item";
+            button.setAttribute("aria-label", `Browse ${foodLabel(type)} ingredients`);
+            const picture = document.createElement("span");
+            picture.className = "fridge-grid-picture";
+            addNamedImage(picture, foodLabel(type), foodTypeImages[type]);
+            const label = document.createElement("span");
+            label.textContent = foodLabel(type);
+            button.append(picture, label);
+            button.addEventListener("click", () => showIngredients(type, keys));
+            grid.appendChild(button);
+        }
+    }
+
+    function showIngredients(type, keys) {
+        grid.replaceChildren();
+        back.hidden = false;
+        browseLabel.textContent = `${foodLabel(type)} ingredients: select one to add it.`;
+        for (const key of keys) {
+            const food = inventoryByKey.get(key);
+            const name = food.name || String(food._id);
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "fridge-grid-item";
+            button.setAttribute("aria-label", `Add ${name} to fridge`);
+            const picture = document.createElement("span");
+            picture.className = "fridge-grid-picture";
+            addFoodImage(picture, food);
+            const label = document.createElement("span");
+            label.textContent = name;
+            button.append(picture, label);
+            button.addEventListener("click", () => {
+                const id = String(food._id);
+                const existing = fridge.find(entry => entry.id === id);
+                const amount = (existing?.quantity || 0) + 1;
+                if (amount > 9999) {
+                    status.textContent = `${name} is already at the maximum quantity of 9999.`;
+                    return;
+                }
+                save([...fridge.filter(entry => entry.id !== id), { id, quantity: amount }], `${name} added to your fridge.`);
+            });
+            grid.appendChild(button);
+        }
     }
 
     function update() {
@@ -148,23 +205,54 @@ function setupFridge(page, foods, onChange) {
 
     function render() {
         list.replaceChildren();
-        for (const entry of fridge) {
-            const food = inventory.find(item => String(item._id) === entry.id);
-            const row = document.createElement("li");
-            const text = document.createElement("span");
-            text.textContent = `${food?.name || `Unavailable ingredient: ${entry.id}`} (${entry.quantity})`;
-            const remove = document.createElement("button");
-            remove.type = "button";
-            remove.textContent = "Remove";
-            remove.setAttribute("aria-label", `Remove ${food?.name || entry.id} from fridge`);
-            remove.addEventListener("click", () => save(fridge.filter(item => item.id !== entry.id)));
-            row.append(text, remove);
-            list.appendChild(row);
+        if (!fridge.length) {
+            list.textContent = "Your fridge is empty.";
+            return;
+        }
+        const entries = new Map(fridge.map(entry => [`food:${entry.id.trim().toLowerCase()}`, entry]));
+        for (const [type, keys] of groups([...entries.keys()])) {
+            const heading = document.createElement("h3");
+            heading.textContent = foodLabel(type);
+            const group = document.createElement("ul");
+            for (const key of keys) {
+                const entry = entries.get(key);
+                const food = inventoryByKey.get(key);
+                const name = food?.name || `Unavailable ingredient: ${entry.id}`;
+                const row = document.createElement("li");
+                const text = document.createElement("span");
+                text.textContent = name;
+                const quantity = document.createElement("input");
+                quantity.type = "number";
+                quantity.min = "1";
+                quantity.max = "9999";
+                quantity.step = "1";
+                quantity.value = String(entry.quantity);
+                quantity.setAttribute("aria-label", `Quantity of ${name}`);
+                quantity.addEventListener("change", () => {
+                    const amount = Number(quantity.value);
+                    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 9999) {
+                        quantity.value = String(entry.quantity);
+                        status.textContent = "Choose a whole quantity from 1 to 9999.";
+                        return;
+                    }
+                    save(fridge.map(item => item.id === entry.id ? { ...item, quantity: amount } : item));
+                });
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.textContent = "Remove";
+                remove.setAttribute("aria-label", `Remove ${name} from fridge`);
+                remove.addEventListener("click", () => save(fridge.filter(item => item.id !== entry.id)));
+                row.append(text, quantity, remove);
+                group.appendChild(row);
+            }
+            list.append(heading, group);
         }
     }
 
-    async function save(next) {
+    async function save(next, message = "") {
         fields.disabled = true;
+        clearTimeout(feedbackTimer);
+        feedback.textContent = "";
         status.textContent = "Saving fridge...";
         try {
             const response = await fetch("/api/fridge", {
@@ -176,22 +264,24 @@ function setupFridge(page, foods, onChange) {
             fridge = await response.json();
             render();
             update();
-            status.textContent = "Fridge saved.";
+            status.textContent = "Your fridge is ready.";
+            if (message) {
+                feedback.textContent = message;
+                feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
+            }
         } catch (error) {
             console.error("Failed to save fridge:", error);
             status.textContent = error.message;
+            render();
         } finally {
             fields.disabled = false;
         }
     }
 
-    section.querySelector("[data-fridge-add]").addEventListener("click", () => {
-        const amount = Number(quantity.value);
-        if (!select.value || !Number.isSafeInteger(amount) || amount < 1 || amount > 9999) {
-            status.textContent = "Choose an ingredient and a whole quantity from 1 to 9999.";
-            return;
-        }
-        save([...fridge.filter(item => item.id !== select.value), { id: select.value, quantity: amount }]);
+    showTypes();
+    back.addEventListener("click", showTypes);
+    door.addEventListener("toggle", () => {
+        section.querySelector("[data-fridge-door-label]").textContent = door.open ? "Close fridge door" : "Open fridge door";
     });
     enabled.addEventListener("change", update);
     fetch("/api/auth/me").then(response => {

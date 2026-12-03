@@ -101,12 +101,13 @@ function filterRecipes(recipes, search, selectedIngredients, sort, matchAll = tr
     });
 }
 
-function groupRecipeIngredients(items, ingredientKeys) {
+function groupRecipeIngredients(items, ingredientKeys, includeFiller = true) {
     const foodValues = new Map();
     for (const item of items) {
         if (typeof item._id !== "string" || !Array.isArray(item.foodValues)) continue;
         const values = item.foodValues
             .filter(entry => entry && typeof entry.value === "string" && entry.value.trim() &&
+                (includeFiller || entry.value.trim().toLowerCase() !== "filler") &&
                 typeof entry.quantity === "number" && entry.quantity > 0)
             .map(entry => entry.value.trim().toLowerCase());
         foodValues.set(item._id.trim().toLowerCase(), [...new Set(values)]);

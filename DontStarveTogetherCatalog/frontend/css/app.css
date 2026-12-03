@@ -484,7 +484,7 @@ main {
     cursor: pointer;
 }
 
-.fridge > summary {
+.fridge summary {
     cursor: pointer;
 }
 
@@ -502,8 +502,75 @@ main {
     cursor: pointer;
 }
 
+.fridge .fridge-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.fridge .fridge-back[hidden] {
+    display: none;
+}
+
+.fridge-back img {
+    width: 80px;
+    height: 28px;
+    object-fit: contain;
+}
+
+.fridge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
+    gap: 8px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.fridge .fridge-grid-item {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+    padding: 6px;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    color: #ebe1d5;
+    background: #262333;
+    overflow-wrap: anywhere;
+}
+
+.fridge-grid-picture {
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+}
+
+.fridge-grid-picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.fridge-feedback {
+    font-size: 0.9rem;
+}
+
+.fridge-feedback:empty {
+    display: none;
+}
+
+.fridge [data-fridge-list] h3 {
+    margin: 12px 0 4px;
+    font-size: 1rem;
+    text-transform: capitalize;
+}
+
 .fridge ul {
     list-style: none;
+    padding: 0;
 }
 
 .fridge li {
@@ -512,6 +579,15 @@ main {
     gap: 8px;
     align-items: center;
     margin-top: 6px;
+}
+
+.fridge li span {
+    flex: 1;
+    min-width: 0;
+}
+
+.recipe-filters .fridge li input[type="number"] {
+    width: 70px;
 }
 
 .visually-hidden {

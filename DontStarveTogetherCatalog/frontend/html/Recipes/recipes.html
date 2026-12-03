@@ -49,12 +49,20 @@
                             <a href="/pages/profile.html" data-fridge-signin hidden>Sign in</a>
                             <fieldset data-fridge-fields disabled>
                                 <label><input type="checkbox" data-fridge-enabled> Show only recipes craftable from my fridge</label>
-                                <label for="fridge-ingredient">Ingredient</label>
-                                <select id="fridge-ingredient" data-fridge-ingredient></select>
-                                <label for="fridge-quantity">Available quantity</label>
-                                <input id="fridge-quantity" type="number" min="1" max="9999" step="1" value="1" data-fridge-quantity>
-                                <button type="button" data-fridge-add>Add or update</button>
-                                <ul data-fridge-list></ul>
+                                <details>
+                                    <summary>Ingredients</summary>
+                                    <button type="button" class="fridge-back" data-fridge-back hidden>
+                                        <img src="/images/text/icon_backarrow.png" alt=""> Back to food types
+                                    </button>
+                                    <p data-fridge-browse-label>Choose a food type.</p>
+                                    <p class="fridge-feedback" data-fridge-feedback role="status" aria-live="polite"></p>
+                                    <div class="fridge-grid" data-fridge-grid></div>
+                                </details>
+                                <details data-fridge-door>
+                                    <summary data-fridge-door-label>Open fridge door</summary>
+                                    <p class="recipe-filter-help">Ingredients with multiple food values appear in each matching group.</p>
+                                    <div data-fridge-list></div>
+                                </details>
                             </fieldset>
                         </details>
                         <p class="recipe-filter-help">Fridge search uses four slots, recorded requirements, restrictions, and recipe priority. Overall adds health, sanity, and hunger.</p>
