@@ -135,6 +135,7 @@ function setupFridge(page, foods, onChange) {
     const inventoryByKey = new Map(inventory.map(food => [`food:${String(food._id).trim().toLowerCase()}`, food]));
     let fridge = [];
     let feedbackTimer;
+    let feedbackAnimation;
     const recipes = foods.filter(food => food.catalogCategory === "Recipe" && food.type !== "ingredient");
     let result = { matches: new Set(), incomplete: false };
 
@@ -150,7 +151,16 @@ function setupFridge(page, foods, onChange) {
         grid.replaceChildren();
         back.hidden = true;
         browseLabel.textContent = "Choose a food type.";
-        for (const [type, keys] of groups([...inventoryByKey.keys()])) {
+        const available = new Map(groups([...inventoryByKey.keys()]));
+        const types = [...new Set([
+            ...Object.keys(foodTypeImages).filter(type => type !== "filler"),
+            ...available.keys()
+        ])].sort((left, right) => {
+            if (left === "other / unknown") return 1;
+            if (right === "other / unknown") return -1;
+            return left.localeCompare(right);
+        });
+        for (const type of types) {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "fridge-grid-item";
@@ -161,7 +171,7 @@ function setupFridge(page, foods, onChange) {
             const label = document.createElement("span");
             label.textContent = foodLabel(type);
             button.append(picture, label);
-            button.addEventListener("click", () => showIngredients(type, keys));
+            button.addEventListener("click", () => showIngredients(type, available.get(type) || []));
             grid.appendChild(button);
         }
     }
@@ -170,6 +180,10 @@ function setupFridge(page, foods, onChange) {
         grid.replaceChildren();
         back.hidden = false;
         browseLabel.textContent = `${foodLabel(type)} ingredients: select one to add it.`;
+        if (!keys.length) {
+            grid.textContent = "No ingredients available for this food type.";
+            return;
+        }
         for (const key of keys) {
             const food = inventoryByKey.get(key);
             const name = food.name || String(food._id);
@@ -252,6 +266,7 @@ function setupFridge(page, foods, onChange) {
     async function save(next, message = "") {
         fields.disabled = true;
         clearTimeout(feedbackTimer);
+        if (feedbackAnimation) feedbackAnimation.cancel();
         feedback.textContent = "";
         status.textContent = "Saving fridge...";
         try {
@@ -267,6 +282,13 @@ function setupFridge(page, foods, onChange) {
             status.textContent = "Your fridge is ready.";
             if (message) {
                 feedback.textContent = message;
+                if (typeof feedback.animate === "function") {
+                    feedbackAnimation = feedback.animate([
+                        { opacity: 1, offset: 0 },
+                        { opacity: 1, offset: 0.7 },
+                        { opacity: 0, offset: 1 }
+                    ], { duration: 3000, fill: "forwards" });
+                }
                 feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
             }
         } catch (error) {

@@ -80,7 +80,11 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
             appendChild(node) { this.children.push(node); },
             replaceChildren() { this.children = []; this.textContent = ""; },
             addEventListener(event, listener) { this.listeners[event] = listener; },
-            setAttribute(name, value) { this.attributes[name] = value; }
+            setAttribute(name, value) { this.attributes[name] = value; },
+            animate(frames, options) {
+                this.animation = { frames, options, cancelled: false };
+                return { cancel: () => { this.animation.cancelled = true; } };
+            }
         };
     }
     const selectors = [
@@ -118,23 +122,31 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
         __dirname, "..", "DontStarveTogetherCatalog", "frontend", "js", "recipes.js"
     ), "utf8"), ui);
     vm.runInContext(script, ui);
-    ui.addNamedImage = (container, name) => { container.textContent = name; };
+    ui.addNamedImage = (container, name, url) => { container.textContent = name; container.imageUrl = url; };
     ui.addFoodImage = (container, food) => { container.textContent = food.name; };
     ui.setupFridge({ querySelector: () => section }, items, () => {});
     await new Promise(resolve => setImmediate(resolve));
 
     const grid = elements["[data-fridge-grid]"];
     assert.deepEqual(grid.children.map(button => button.attributes["aria-label"]), [
-        "Browse fish ingredients", "Browse meat ingredients", "Browse veggie ingredients",
+        "Browse dairy ingredients", "Browse egg ingredients", "Browse fish ingredients",
+        "Browse fruit ingredients", "Browse inedible ingredients", "Browse meat ingredients",
+        "Browse monster ingredients", "Browse sweetener ingredients", "Browse veggie ingredients",
         "Browse other / unknown ingredients"
     ]);
+    assert.equal(grid.children[2].children[0].imageUrl, "/images/food/types/fish_type.webp");
     assert.equal(elements["[data-fridge-back]"].hidden, true);
     grid.children[0].listeners.click();
     assert.equal(elements["[data-fridge-back]"].hidden, false);
+    assert.equal(grid.textContent, "No ingredients available for this food type.");
+    elements["[data-fridge-back]"].listeners.click();
+    grid.children.find(button => button.attributes["aria-label"] === "Browse fish ingredients").listeners.click();
     assert.equal(grid.children[0].attributes["aria-label"], "Add Fish to fridge");
     grid.children[0].listeners.click();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(elements["[data-fridge-feedback]"].textContent, "Fish added to your fridge.");
+    assert.equal(elements["[data-fridge-feedback]"].animation.options.duration, 3000);
+    assert.equal(elements["[data-fridge-feedback]"].animation.frames[2].opacity, 0);
     timer();
     assert.equal(elements["[data-fridge-feedback]"].textContent, "");
     grid.children[0].listeners.click();
