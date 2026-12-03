@@ -9,6 +9,14 @@ const detailPages = {
     Event: "/pages/World/individual_event.html"
 };
 
+const groupPages = {
+    Boss: "/pages/Bosses/bosses.html",
+    Character: "/pages/Characters/characters.html",
+    Creature: "/pages/Creatures/creatures.html",
+    Item: "/pages/Items/items.html",
+    Recipe: "/pages/Recipes/recipes.html"
+};
+
 const characterFrames = new Set([
     "maxwell", "walter", "wanda", "warly", "webber", "wendy", "wes",
     "wickerbottom", "wigfrid", "willow", "wilson", "winona", "wolfgang",
@@ -203,6 +211,151 @@ function updatePageTitle(title) {
     document.title = `${title} | Don't Starve Together Catalog`;
 }
 
+function addAdminEditor(detail, category, item) {
+    const section = document.createElement("section");
+    section.className = "catalog-admin";
+    const heading = document.createElement("h2");
+    heading.textContent = "Edit catalog entry";
+    section.appendChild(heading);
+
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    section.appendChild(status);
+
+    const form = document.createElement("form");
+    form.className = "catalog-admin-form";
+    const nameLabel = document.createElement("label");
+    nameLabel.textContent = "Name";
+    const nameInput = document.createElement("input");
+    nameInput.name = "name";
+    nameInput.required = true;
+    nameInput.maxLength = 120;
+    nameInput.value = typeof item.name === "string" ? item.name : "";
+    nameLabel.appendChild(nameInput);
+    form.appendChild(nameLabel);
+
+    for (const [key, value] of Object.entries(item)) {
+        if (["_id", "name", "category", "catalogCategory", "createdAt"].includes(key)) {
+            continue;
+        }
+
+        const label = document.createElement("label");
+        label.textContent = formatLabel(key);
+        const type = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+        const control = type === "array" || type === "object" || type === "null" ||
+            (type === "string" && (value.length > 120 || value.includes("\n")))
+            ? document.createElement("textarea")
+            : document.createElement("input");
+        if (type === "boolean") {
+            control.type = "checkbox";
+            control.checked = value;
+        } else if (type === "number") {
+            control.type = "number";
+            control.step = "any";
+            control.value = String(value);
+        } else if (control.tagName === "TEXTAREA") {
+            control.value = type === "string" ? value : JSON.stringify(value, null, 2);
+        } else {
+            control.type = "text";
+            control.value = String(value);
+        }
+        control.dataset.fieldName = key;
+        control.dataset.valueType = type;
+        label.appendChild(control);
+        form.appendChild(label);
+    }
+
+    const saveButton = document.createElement("button");
+    saveButton.type = "submit";
+    saveButton.textContent = "Save changes";
+    form.appendChild(saveButton);
+    section.appendChild(form);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete entry";
+    section.appendChild(deleteButton);
+    detail.appendChild(section);
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        saveButton.disabled = true;
+        status.textContent = "";
+        try {
+            const fields = {};
+            for (const control of form.querySelectorAll("[data-field-name]")) {
+                const type = control.dataset.valueType;
+                let value;
+                if (type === "boolean") {
+                    value = control.checked;
+                } else if (type === "number") {
+                    value = Number(control.value);
+                    if (!Number.isFinite(value)) {
+                        throw new Error(`${formatLabel(control.dataset.fieldName)} must be a number.`);
+                    }
+                } else if (type === "object" || type === "array" || type === "null") {
+                    try {
+                        value = JSON.parse(control.value);
+                    } catch {
+                        throw new Error(`${formatLabel(control.dataset.fieldName)} must contain valid JSON.`);
+                    }
+                } else {
+                    value = control.value;
+                }
+                fields[control.dataset.fieldName] = value;
+            }
+
+            const response = await fetch(`/api/forms/${encodeURIComponent(category)}/${encodeURIComponent(String(item._id))}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+                body: JSON.stringify({ name: nameInput.value, fields })
+            });
+            if (!response.ok) {
+                const result = await response.json();
+                throw new Error(result.error || "Failed to update catalog entry.");
+            }
+            status.textContent = "Changes saved.";
+            window.location.reload();
+        } catch (error) {
+            console.error("Failed to update catalog entry:", error);
+            status.textContent = error.message;
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+
+    deleteButton.addEventListener("click", async () => {
+        if (!window.confirm(`Delete "${item.name || "this entry"}" from the catalog?`)) {
+            return;
+        }
+        deleteButton.disabled = true;
+        status.textContent = "";
+        try {
+            const response = await fetch(`/api/forms/${encodeURIComponent(category)}/${encodeURIComponent(String(item._id))}`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+                body: "{}"
+            });
+            if (!response.ok) {
+                const result = await response.json();
+                throw new Error(result.error || "Failed to delete catalog entry.");
+            }
+            detail.replaceChildren();
+            const message = document.createElement("p");
+            message.textContent = "Catalog entry deleted.";
+            const backLink = document.createElement("a");
+            backLink.href = groupPages[category] || "/";
+            backLink.textContent = "Return to the catalog";
+            detail.append(message, backLink);
+        } catch (error) {
+            console.error("Failed to delete catalog entry:", error);
+            status.textContent = error.message;
+            deleteButton.disabled = false;
+        }
+    });
+}
+
 async function loadDetailPage(page) {
     const detail = page.querySelector("[data-record-detail]");
     const category = page.dataset.category;
@@ -253,6 +406,19 @@ async function loadDetailPage(page) {
         title.before(titleRow);
         titleRow.append(title, favorite);
         setupFavorite(favorite, category, String(item._id), title.textContent);
+
+        try {
+            const authResponse = await fetch("/api/auth/me");
+            if (!authResponse.ok) {
+                throw new Error("Unable to check catalog permissions.");
+            }
+            const { user } = await authResponse.json();
+            if (user && user.isAdmin && groupPages[category]) {
+                addAdminEditor(detail, category, item);
+            }
+        } catch (error) {
+            console.error("Failed to check catalog permissions:", error);
+        }
     } catch (error) {
         console.error("Failed to load entry:", error);
         showMessage(detail, "Unable to load this entry right now.");

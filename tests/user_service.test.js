@@ -60,9 +60,16 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
     const service = new UserService();
     const password = "a long test password";
     const first = await service.register({ username: "first", email: "first@example.test", password });
-    const second = await service.register({ username: "second", email: "second@example.test", password });
+    const second = await service.register({
+        username: "second",
+        email: "second@example.test",
+        password,
+        isAdmin: true
+    });
     assert.notEqual(accounts[0].passwordHash, password);
     assert.notEqual(accounts[0].passwordHash, accounts[1].passwordHash);
+    assert.equal(first.isAdmin, false);
+    assert.equal(second.isAdmin, true);
     assert.equal((await service.authenticate("first", password)).username, "first");
     assert.equal(await service.authenticate("first", "wrong password"), null);
     assert.equal(await service.authenticate("missing", password), null);

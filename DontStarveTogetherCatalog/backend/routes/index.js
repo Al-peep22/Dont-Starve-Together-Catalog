@@ -2,6 +2,7 @@
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const multer = require("multer");
 const { rateLimit } = require("express-rate-limit");
 const router = express.Router();
@@ -124,6 +125,26 @@ function requireUser(req, res, next) {
     next();
 }
 
+function requireCatalogAdmin(req, res, next) {
+    if (!req.catalogUser) {
+        return res.status(401).json({ error: "Sign in with a catalog editor account." });
+    }
+    if (!req.catalogUser.isAdmin) {
+        return res.status(403).json({ error: "A catalog editor account is required." });
+    }
+    next();
+}
+
+function isValidAdminCode(code) {
+    const expectedCode = process.env.ADMIN_TOKEN;
+    if (typeof code !== "string" || !expectedCode) {
+        return false;
+    }
+    const submitted = Buffer.from(code);
+    const expected = Buffer.from(expectedCode);
+    return submitted.length === expected.length && crypto.timingSafeEqual(submitted, expected);
+}
+
 function validateAccountInput(username, email, password) {
     return typeof username === "string" &&
         /^[a-zA-Z0-9_]{3,32}$/.test(username) &&
@@ -166,10 +187,17 @@ router.post("/api/auth/register", accountRateLimit, async (req, res) => {
 
     try {
         await ensureUserIndexes();
-        const user = await userService.register({ username, email, password });
+        const user = await userService.register({
+            username,
+            email,
+            password,
+            isAdmin: isValidAdminCode(body.admin_code)
+        });
         const token = await userService.createSession(user._id);
         setSessionCookie(req, res, token);
-        res.status(201).json({ user: { username: user.username, email: user.email } });
+        res.status(201).json({
+            user: { username: user.username, email: user.email, isAdmin: user.isAdmin }
+        });
     } catch (error) {
         if (error.code === 11000) {
             return res.status(409).json({ error: "That username or email address is already registered." });
@@ -195,7 +223,7 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
         }
         const token = await userService.createSession(user._id);
         setSessionCookie(req, res, token);
-        res.json({ user: { username: user.username, email: user.email } });
+        res.json({ user: { username: user.username, email: user.email, isAdmin: user.isAdmin } });
     } catch (error) {
         console.error("Error signing in:", error);
         res.status(500).json({ error: "Failed to sign in." });
@@ -224,7 +252,8 @@ router.get("/api/auth/me", loadOptionalUser, (req, res) => {
     res.json({
         user: {
             username: req.catalogUser.username,
-            email: req.catalogUser.email
+            email: req.catalogUser.email,
+            isAdmin: Boolean(req.catalogUser.isAdmin)
         }
     });
 });
@@ -290,6 +319,67 @@ router.delete("/api/favorites", loadOptionalUser, requireUser, async (req, res, 
     try {
         await userService.removeFavorite(req.catalogUser._id, category, id);
         res.json(await userService.getFavorites(req.catalogUser._id));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.use("/api/forms", requireSameOriginJson);
+
+router.put("/api/forms/:category/:id", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    const { category, id } = req.params;
+    const body = req.body || {};
+    if (
+        !formCategories.has(category) ||
+        !/^[a-f\d]{24}$/i.test(id) ||
+        typeof body.name !== "string" ||
+        !body.name.trim() ||
+        body.name.trim().length > 120 ||
+        !body.fields ||
+        typeof body.fields !== "object" ||
+        Array.isArray(body.fields)
+    ) {
+        return res.status(400).json({ error: "A valid category, item id, name, and fields are required." });
+    }
+
+    const fields = {};
+    for (const [key, value] of Object.entries(body.fields)) {
+        if (
+            !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) ||
+            ["_id", "category", "catalogCategory", "name"].includes(key)
+        ) {
+            return res.status(400).json({ error: "The item contains an invalid field name." });
+        }
+        fields[key] = value;
+    }
+
+    try {
+        const updated = await service.updateForm(category, id, {
+            ...fields,
+            name: body.name.trim(),
+            category
+        });
+        if (!updated) {
+            return res.status(404).json({ error: "That catalog entry was not found." });
+        }
+        res.json({ success: true });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.delete("/api/forms/:category/:id", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    const { category, id } = req.params;
+    if (!formCategories.has(category) || !/^[a-f\d]{24}$/i.test(id)) {
+        return res.status(400).json({ error: "A valid category and item id are required." });
+    }
+
+    try {
+        const deleted = await service.deleteForm(category, id);
+        if (!deleted) {
+            return res.status(404).json({ error: "That catalog entry was not found." });
+        }
+        res.status(204).end();
     } catch (error) {
         next(error);
     }

@@ -6,6 +6,15 @@ test("account routes require sessions and persist favorites through sign-in", as
     const accounts = new Map();
     const sessions = new Map();
     let sequence = 0;
+    const previousAdminToken = process.env.ADMIN_TOKEN;
+    process.env.ADMIN_TOKEN = "test-admin-code";
+    t.after(() => {
+        if (previousAdminToken === undefined) {
+            delete process.env.ADMIN_TOKEN;
+        } else {
+            process.env.ADMIN_TOKEN = previousAdminToken;
+        }
+    });
     class FakeUserService {
         async ensureIndexes() {}
         async register(user) {
@@ -41,6 +50,8 @@ test("account routes require sessions and persist favorites through sign-in", as
         }
     }
 
+    let updatedEntry;
+    let deletedEntry;
     const userServicePath = require.resolve("../DontStarveTogetherCatalog/backend/user_service");
     const appServicePath = require.resolve("../DontStarveTogetherCatalog/backend/app_service");
     const routerPath = require.resolve("../DontStarveTogetherCatalog/backend/routes/index");
@@ -49,6 +60,14 @@ test("account routes require sessions and persist favorites through sign-in", as
         id: appServicePath, filename: appServicePath, loaded: true,
         exports: class {
             async getForms(category) { return [{ name: "Carrot", catalogCategory: category }]; }
+            async updateForm(category, id, fields) {
+                updatedEntry = { category, id, fields };
+                return true;
+            }
+            async deleteForm(category, id) {
+                deletedEntry = { category, id };
+                return true;
+            }
         }
     };
     t.after(() => {
@@ -94,6 +113,54 @@ test("account routes require sessions and persist favorites through sign-in", as
     assert.match(registration.headers.get("set-cookie"), /HttpOnly/);
     assert.match(registration.headers.get("set-cookie"), /SameSite=Lax/);
     assert.equal((await registration.json()).user.username, "mixedcase");
+
+    const catalogId = "0123456789abcdef01234567";
+    const deniedEdit = await fetch(`${base}/api/forms/Item/${catalogId}`, {
+        method: "PUT",
+        headers: { ...headers, Cookie: cookie },
+        body: JSON.stringify({ name: "Unauthorized", fields: {} })
+    });
+    assert.equal(deniedEdit.status, 403);
+
+    const adminRegistration = await post("/api/auth/register", {
+        username: "catalogadmin",
+        email: "admin@example.test",
+        password,
+        admin_code: "test-admin-code"
+    });
+    assert.equal(adminRegistration.status, 201);
+    const adminCookie = adminRegistration.headers.get("set-cookie").split(";")[0];
+    assert.equal((await adminRegistration.json()).user.isAdmin, true);
+    const adminProfile = await fetch(`${base}/api/auth/me`, { headers: { Cookie: adminCookie } });
+    assert.equal((await adminProfile.json()).user.isAdmin, true);
+
+    const incorrectCodeRegistration = await post("/api/auth/register", {
+        username: "regularuser",
+        email: "regular@example.test",
+        password,
+        admin_code: "incorrect-code"
+    });
+    assert.equal(incorrectCodeRegistration.status, 201);
+    assert.equal((await incorrectCodeRegistration.json()).user.isAdmin, false);
+
+    const edit = await fetch(`${base}/api/forms/Item/${catalogId}`, {
+        method: "PUT",
+        headers: { ...headers, Cookie: adminCookie },
+        body: JSON.stringify({ name: "Updated item", fields: { durability: 12 } })
+    });
+    assert.equal(edit.status, 200);
+    assert.deepEqual(updatedEntry, {
+        category: "Item",
+        id: catalogId,
+        fields: { durability: 12, name: "Updated item", category: "Item" }
+    });
+    const deleteEntry = await fetch(`${base}/api/forms/Item/${catalogId}`, {
+        method: "DELETE",
+        headers: { ...headers, Cookie: adminCookie },
+        body: "{}"
+    });
+    assert.equal(deleteEntry.status, 204);
+    assert.deepEqual(deletedEntry, { category: "Item", id: catalogId });
 
     const favoriteResponse = await post("/api/favorites", { category: "Lore", id: "2", name: "Story" }, cookie);
     assert.equal(favoriteResponse.status, 200);

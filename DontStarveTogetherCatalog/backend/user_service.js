@@ -35,7 +35,7 @@ class UserService {
         });
     }
 
-    async register({ username, email, password }) {
+    async register({ username, email, password, isAdmin = false }) {
         const salt = crypto.randomBytes(16);
         const passwordHash = await scrypt(password, salt, 64);
         const user = {
@@ -43,13 +43,19 @@ class UserService {
             email,
             passwordSalt: salt.toString("hex"),
             passwordHash: passwordHash.toString("hex"),
+            isAdmin: Boolean(isAdmin),
             createdAt: new Date(),
             favorites: []
         };
 
         return this.#withDatabase(async database => {
             const result = await database.collection("catalog_accounts").insertOne(user);
-            return { _id: result.insertedId, username: user.username, email: user.email };
+            return {
+                _id: result.insertedId,
+                username: user.username,
+                email: user.email,
+                isAdmin: user.isAdmin
+            };
         });
     }
 
@@ -68,7 +74,12 @@ class UserService {
             ) {
                 return null;
             }
-            return { _id: user._id, username: user.username, email: user.email };
+            return {
+                _id: user._id,
+                username: user.username,
+                email: user.email,
+                isAdmin: Boolean(user.isAdmin)
+            };
         });
     }
 
@@ -100,7 +111,7 @@ class UserService {
             }
             return database.collection("catalog_accounts").findOne(
                 { _id: session.userId },
-                { projection: { username: 1, email: 1, favorites: 1 } }
+                { projection: { username: 1, email: 1, favorites: 1, isAdmin: 1 } }
             );
         });
     }

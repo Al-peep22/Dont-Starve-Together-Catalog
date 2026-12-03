@@ -1,4 +1,4 @@
-const { MongoClient } = require("mongodb");
+const { MongoClient, ObjectId } = require("mongodb");
 
 const uri = process.env.MONGO_URI;
 if (!uri) {
@@ -39,6 +39,33 @@ class AppService {
             await client.connect();
             const collection = await this.#getCollection(client, newForm.category);
             await collection.insertOne(newForm);
+        } finally {
+            await client.close();
+        }
+    }
+
+    async updateForm(category, id, fields) {
+        const client = new MongoClient(uri);
+        try {
+            await client.connect();
+            const collection = await this.#getCollection(client, category);
+            const result = await collection.updateOne(
+                { _id: new ObjectId(id) },
+                { $set: fields }
+            );
+            return result.matchedCount > 0;
+        } finally {
+            await client.close();
+        }
+    }
+
+    async deleteForm(category, id) {
+        const client = new MongoClient(uri);
+        try {
+            await client.connect();
+            const collection = await this.#getCollection(client, category);
+            const result = await collection.deleteOne({ _id: new ObjectId(id) });
+            return result.deletedCount > 0;
         } finally {
             await client.close();
         }
