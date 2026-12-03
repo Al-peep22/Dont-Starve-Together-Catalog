@@ -290,6 +290,7 @@ test("ingredient and recipe details display their own data and available prepara
             },
             addEventListener(name, callback) { this.listeners[name] = callback; },
             setAttribute(name, value) { this.attributes[name] = value; },
+            getAttribute(name) { return this.attributes[name] || null; },
             get childElementCount() { return this.children.length; }
         };
     }
@@ -343,8 +344,78 @@ test("ingredient and recipe details display their own data and available prepara
         restrictions: [{ type: "inedible" }]
     }, [carrot, cooked]);
     assert.equal(detail.className, "food-detail recipe-detail");
-    assert.match(text(detail), /Ingredients.*carrot.*2.*alternative, cooked allowed.*Restrictions.*inedible/s);
+    assert.match(text(detail), /Ingredients.*carrot.*1.*alternative, cooked allowed.*Restrictions.*inedible/s);
+    const hero = detail.children[1];
+    assert.deepEqual(hero.children[2].children.map(stat => stat.attributes["aria-label"]), [
+        "health: not available", "hunger: not available",
+        "sanity: not available", "Spoil time (days): not available"
+    ]);
+    const ingredientSlots = detail.children[2].children[1].children;
+    assert.equal(ingredientSlots.length, 4);
+    assert.equal(ingredientSlots[0].children[0].tagName, "button");
+    assert.equal(ingredientSlots[1].children[0].tagName, "button");
+    assert.equal(ingredientSlots[2].children[0].href, "/pages/Recipes/recipes.html?type=filler");
+    ingredientSlots[1].children[0].listeners.click();
+    assert.equal(detail.className, "food-detail ingredient-detail");
     assert.equal(dialog.open, true);
+});
+
+test("recipe slots distinguish whole ingredients, food values, and restriction maximums", () => {
+    function element(tagName) {
+        return {
+            tagName, children: [], attributes: {}, listeners: {},
+            append(...nodes) { this.children.push(...nodes); },
+            appendChild(node) { this.children.push(node); },
+            addEventListener(name, callback) { this.listeners[name] = callback; },
+            setAttribute(name, value) { this.attributes[name] = value; },
+            getAttribute(name) { return this.attributes[name] || null; },
+            get childElementCount() { return this.children.length; }
+        };
+    }
+    context.document = { createElement: element };
+    const carrot = { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient" };
+    const slots = context.recipeIngredientSlots([
+        { food_id: "carrot", quantity: 2 },
+        { value: "meat", quantity: 1.5 }
+    ], [carrot], {});
+    assert.equal(slots.children.length, 4);
+    assert.equal(slots.children[0].children[2].textContent, "1");
+    assert.equal(slots.children[1].children[2].textContent, "1");
+    assert.equal(slots.children[2].children[2].textContent, "1.5+");
+    assert.equal(slots.children[2].children[0].href, "/pages/Recipes/recipes.html?type=meat");
+    assert.equal(slots.children[3].children[1].textContent, "filler");
+    const restriction = context.foodSlot({ value: "meat", quantity: 1 }, [carrot], true, {}, true);
+    assert.equal(restriction.children[2].textContent, "\u22641");
+    assert.match(restriction.children[0].attributes["aria-label"], /maximum 1/);
+    const empty = context.recipeIngredientSlots([], [carrot], {});
+    assert.equal(empty.children[0].textContent, "No ingredients listed.");
+    const many = context.recipeIngredientSlots([{ food_id: "carrot", quantity: 5 }], [carrot], {});
+    assert.equal(many.children.length, 5);
+});
+
+test("recipe character badges reflect recorded favorite and Warly data", () => {
+    function element() {
+        return {
+            children: [], attributes: {},
+            appendChild(node) { this.children.push(node); },
+            setAttribute(name, value) { this.attributes[name] = value; },
+            addEventListener() {},
+            get childElementCount() { return this.children.length; }
+        };
+    }
+    context.document = { createElement: element };
+    const detail = element();
+    context.addRecipeBadges(detail, {
+        warlyRecipe: true,
+        favoriteBy: { character_id: "willow", relevance: "Willow's favorite dish" }
+    });
+    const badges = detail.children[0].children;
+    assert.equal(badges[0].children[0].src, "/images/reference/warly_recipe_icon.png");
+    assert.equal(badges[1].children[0].src, "/images/character/npc_willow.png");
+    assert.equal(badges[1].attributes["aria-label"], "Willow's favorite dish");
+    const none = element();
+    context.addRecipeBadges(none, { favoriteBy: {} });
+    assert.equal(none.children.length, 0);
 });
 
 test("food image sizing removes transparent margins without stretching the image", () => {

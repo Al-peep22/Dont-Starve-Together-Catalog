@@ -413,8 +413,8 @@ function foodElement(tag, className, text) {
     return element;
 }
 
-function foodStats(item) {
-    const container = foodElement("div", "food-detail-stats");
+function foodStats(item, recipe = false) {
+    const container = foodElement("div", `food-detail-stats${recipe ? " recipe-detail-stats" : ""}`);
     for (const [stat, icon] of [
         ["health", "health_icon.webp"], ["hunger", "hunger_icon.webp"],
         ["sanity", "sanity_icon.webp"], ["spoilTime", "spoil_icon.webp"]
@@ -425,10 +425,13 @@ function foodStats(item) {
         const label = stat === "spoilTime" ? "Spoil time (days)" : formatLabel(stat);
         const statElement = foodElement("span", "food-detail-stat");
         statElement.setAttribute("aria-label", `${label}: ${value === null ? "not available" : value}`);
-        const image = document.createElement("img");
-        image.src = `/images/reference/${icon}`;
-        image.alt = "";
-        statElement.append(image, foodElement("span", "", value === null ? "?" : String(value)));
+        if (!recipe) {
+            const image = document.createElement("img");
+            image.src = `/images/reference/${icon}`;
+            image.alt = "";
+            statElement.appendChild(image);
+        }
+        statElement.appendChild(foodElement("span", "", value === null ? "?" : String(value)));
         container.appendChild(statElement);
     }
     return container;
@@ -482,7 +485,7 @@ function foodTargetElement(className, name, target, foods) {
     return element;
 }
 
-function foodSlot(entry, foods, restriction = false, currentItem = null) {
+function foodSlot(entry, foods, restriction = false, currentItem = null, recipe = false) {
     const id = entry?.food_id || entry?.value || entry?.type;
     const name = foodLabel(id);
     const slot = foodElement("div", `food-detail-slot${restriction ? " is-restriction" : ""}`);
@@ -497,6 +500,8 @@ function foodSlot(entry, foods, restriction = false, currentItem = null) {
                 const related = findFoodTarget(entry.food_id, foods, catalog, currentItem);
                 if (!related) return;
                 const link = foodTargetElement("food-slot-picture", name, related, foods);
+                link.title = picture.title;
+                if (recipe) link.setAttribute("aria-label", `View ${name} details, ${picture.title}`);
                 link.append(...picture.childNodes);
                 picture.replaceWith(link);
             }).catch(error => {
@@ -518,13 +523,72 @@ function foodSlot(entry, foods, restriction = false, currentItem = null) {
     const label = foodElement("span", "food-slot-label", name);
     slot.append(picture, label);
     if (typeof entry?.quantity === "number") {
-        slot.appendChild(foodElement("span", "food-slot-quantity", String(entry.quantity)));
+        const quantity = recipe
+            ? `${restriction ? "\u2264" : ""}${entry.quantity}${!restriction && !entry.food_id ? "+" : ""}`
+            : String(entry.quantity);
+        slot.appendChild(foodElement("span", "food-slot-quantity", quantity));
     }
     const notes = [];
     if (entry?.xor === true) notes.push("alternative");
     if (entry?.cookedAllowed === true) notes.push("cooked allowed");
     if (notes.length) slot.appendChild(foodElement("span", "food-slot-notes", notes.join(", ")));
+    if (recipe) {
+        const quantity = typeof entry?.quantity === "number"
+            ? `, ${restriction ? "maximum " : "minimum "}${entry.quantity}`
+            : restriction ? ", not allowed" : "";
+        picture.title = `${name}${quantity}${notes.length ? `, ${notes.join(", ")}` : ""}`;
+        if (picture.getAttribute("aria-label")) {
+            picture.setAttribute("aria-label", `${picture.getAttribute("aria-label")}${quantity}${notes.length ? `, ${notes.join(", ")}` : ""}`);
+        }
+    }
     return slot;
+}
+
+function recipeIngredientSlots(entries, foods, item) {
+    const slots = foodElement("div", "food-detail-slots recipe-ingredient-slots");
+    for (const entry of entries) {
+        const repeat = (entry?.food_id || entry?.type) && Number.isSafeInteger(entry.quantity) &&
+            entry.quantity > 1 && entry.quantity <= 100 ? entry.quantity : 1;
+        for (let index = 0; index < repeat; index++) {
+            const displayed = repeat > 1 ? { ...entry, quantity: 1 } : entry;
+            const slot = foodSlot(displayed, foods, false, item, true);
+            if ((entry?.food_id || entry?.type) && Number.isSafeInteger(entry.quantity) && entry.quantity > 100) {
+                slot.appendChild(foodElement("span", "food-slot-notes", "Too many to show individually."));
+            }
+            slots.appendChild(slot);
+        }
+    }
+    if (entries.length) {
+        while (slots.childElementCount < 4) {
+            slots.appendChild(foodSlot({ type: "filler" }, foods, false, item, true));
+        }
+    } else {
+        slots.appendChild(foodElement("p", "food-detail-empty", "No ingredients listed."));
+    }
+    return slots;
+}
+
+function addRecipeBadges(detail, item) {
+    const badges = foodElement("div", "recipe-detail-badges");
+    if (item.warlyRecipe === true) {
+        const badge = foodElement("div", "recipe-character-badge");
+        badge.setAttribute("aria-label", "Warly exclusive recipe");
+        badge.title = "Warly exclusive recipe";
+        addNamedImage(badge, "Warly exclusive recipe", "/images/reference/warly_recipe_icon.png");
+        badges.appendChild(badge);
+    }
+    const character = item.favoriteBy?.character_id;
+    if (typeof character === "string" && /^[a-z0-9-]+$/i.test(character)) {
+        const badge = foodElement("div", "recipe-character-badge recipe-character-favorite");
+        const label = typeof item.favoriteBy.relevance === "string" && item.favoriteBy.relevance.trim()
+            ? item.favoriteBy.relevance : `${foodLabel(character)}'s favorite dish`;
+        badge.setAttribute("aria-label", label);
+        badge.title = label;
+        addNamedImage(badge, character, `/images/character/npc_${character.toLowerCase()}.png`);
+        badge.appendChild(foodElement("span", "", "\u2665"));
+        badges.appendChild(badge);
+    }
+    if (badges.childElementCount) detail.appendChild(badges);
 }
 
 let foodSourceImagesRequest;
@@ -680,7 +744,7 @@ function openFoodDialog(item, foods = []) {
     if (typeof item.description === "string" && item.description.trim()) {
         heading.appendChild(foodElement("p", "food-detail-description", item.description));
     }
-    hero.append(image, heading, foodStats(item));
+    hero.append(image, heading, foodStats(item, !isIngredient));
     detail.appendChild(hero);
 
     if (isIngredient) {
@@ -700,23 +764,18 @@ function openFoodDialog(item, foods = []) {
         addFoodPreparation(preparation, item, foods);
         detail.appendChild(preparation);
     } else {
-        for (const [titleText, entries, restriction] of [
-            ["Ingredients", item.ingredients, false], ["Restrictions", item.restrictions, true]
-        ]) {
-            const section = foodSection(titleText);
-            const slots = foodElement("div", "food-detail-slots");
-            for (const entry of Array.isArray(entries) ? entries : []) {
-                slots.appendChild(foodSlot(entry, foods, restriction, item));
-            }
-            if (!slots.childElementCount) {
-                slots.appendChild(foodElement("p", "food-detail-empty", restriction ? "No restrictions listed." : "No ingredients listed."));
-            }
-            section.appendChild(slots);
-            detail.appendChild(section);
+        const ingredients = foodSection("Ingredients");
+        ingredients.appendChild(recipeIngredientSlots(Array.isArray(item.ingredients) ? item.ingredients : [], foods, item));
+        detail.appendChild(ingredients);
+        const restrictions = foodSection("Restrictions");
+        const slots = foodElement("div", "food-detail-slots recipe-restriction-slots");
+        for (const entry of Array.isArray(item.restrictions) ? item.restrictions : []) {
+            slots.appendChild(foodSlot(entry, foods, true, item, true));
         }
-        if (item.warlyRecipe === true) {
-            detail.appendChild(foodElement("p", "food-detail-note", "Warly recipe"));
-        }
+        if (!slots.childElementCount) slots.appendChild(foodElement("p", "food-detail-empty", "No restrictions listed."));
+        restrictions.appendChild(slots);
+        detail.appendChild(restrictions);
+        addRecipeBadges(detail, item);
     }
 
     const more = foodElement("details", "food-detail-more");
