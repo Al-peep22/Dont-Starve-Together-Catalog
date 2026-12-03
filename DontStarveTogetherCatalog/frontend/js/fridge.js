@@ -237,49 +237,56 @@ function setupFridge(page, foods, onChange) {
             list.textContent = "Your fridge is empty.";
             return;
         }
-        const entries = new Map(fridge.map(entry => [`food:${entry.id.trim().toLowerCase()}`, entry]));
-        for (const [type, keys] of groups([...entries.keys()])) {
-            const heading = document.createElement("h3");
-            heading.textContent = foodLabel(type);
-            const group = document.createElement("ul");
+        const primaryTypes = new Map();
+        for (const [type, keys] of groups([...inventoryByKey.keys()])) {
             for (const key of keys) {
-                const entry = entries.get(key);
-                const food = inventoryByKey.get(key);
-                const name = food?.name || `Unavailable ingredient: ${entry.id}`;
-                const row = document.createElement("li");
-                const remove = document.createElement("button");
-                remove.type = "button";
-                remove.className = "fridge-stored-item";
-                remove.setAttribute("aria-label", `Remove ${name} from fridge`);
-                const picture = document.createElement("span");
-                picture.className = "fridge-stored-picture";
-                if (food) addFoodImage(picture, food);
-                else addNamedImage(picture, name);
-                const text = document.createElement("span");
-                text.textContent = name;
-                remove.append(picture, text);
-                remove.addEventListener("click", () =>
-                    save(fridge.filter(item => item.id !== entry.id), `${name} removed from your fridge.`));
-                const quantity = document.createElement("input");
-                quantity.type = "number";
-                quantity.min = "1";
-                quantity.max = "9999";
-                quantity.step = "1";
-                quantity.value = String(entry.quantity);
-                quantity.setAttribute("aria-label", `Quantity of ${name}`);
-                quantity.addEventListener("change", () => {
-                    const amount = Number(quantity.value);
-                    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 9999) {
-                        quantity.value = String(entry.quantity);
-                        status.textContent = "Choose a whole quantity from 1 to 9999.";
-                        return;
-                    }
-                    save(fridge.map(item => item.id === entry.id ? { ...item, quantity: amount } : item));
-                });
-                row.append(remove, quantity);
-                group.appendChild(row);
+                if (!primaryTypes.has(key)) primaryTypes.set(key, type);
             }
-            list.append(heading, group);
+        }
+        const entries = fridge.map(entry => {
+            const key = `food:${entry.id.trim().toLowerCase()}`;
+            const food = inventoryByKey.get(key);
+            return {
+                entry,
+                food: food || { _id: entry.id, name: `Unavailable ingredient: ${entry.id}`, catalogCategory: "Ingredient" },
+                type: primaryTypes.get(key) || "other / unknown"
+            };
+        }).sort((left, right) => {
+            if (left.type === "other / unknown" && right.type !== left.type) return 1;
+            if (right.type === "other / unknown" && left.type !== right.type) return -1;
+            return left.type.localeCompare(right.type) ||
+                String(left.food.name || left.entry.id).localeCompare(String(right.food.name || right.entry.id)) ||
+                left.entry.id.localeCompare(right.entry.id);
+        });
+        for (const { entry, food } of entries) {
+            const name = food.name || entry.id;
+            const card = createFoodCard(food, foods, () =>
+                save(fridge.filter(item => item.id !== entry.id), `${name} removed from your fridge.`));
+            card.setAttribute("aria-label", `Remove ${name} from fridge`);
+            const quantityLabel = document.createElement("label");
+            quantityLabel.className = "fridge-stored-quantity";
+            quantityLabel.textContent = "Qty";
+            const quantity = document.createElement("input");
+            quantity.type = "number";
+            quantity.min = "1";
+            quantity.max = "9999";
+            quantity.step = "1";
+            quantity.value = String(entry.quantity);
+            quantity.setAttribute("aria-label", `Quantity of ${name}`);
+            quantity.addEventListener("change", () => {
+                const amount = Number(quantity.value);
+                if (!Number.isSafeInteger(amount) || amount < 1 || amount > 9999) {
+                    quantity.value = String(entry.quantity);
+                    status.textContent = "Choose a whole quantity from 1 to 9999.";
+                    return;
+                }
+                save(fridge.map(item => item.id === entry.id ? { ...item, quantity: amount } : item));
+            });
+            quantityLabel.appendChild(quantity);
+            const wrapper = document.createElement("div");
+            wrapper.className = "fridge-stored-card";
+            wrapper.append(card, quantityLabel);
+            list.appendChild(wrapper);
         }
     }
 

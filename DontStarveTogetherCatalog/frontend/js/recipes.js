@@ -347,7 +347,7 @@ function addFoodImage(container, item) {
     image.src = sources[0];
 }
 
-function createFoodCard(item, foods = []) {
+function createFoodCard(item, foods = [], onSelect = () => openFoodDialog(item, foods)) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "food-card";
@@ -367,7 +367,7 @@ function createFoodCard(item, foods = []) {
         stats.appendChild(label);
     }
     card.append(title, image, stats);
-    card.addEventListener("click", () => openFoodDialog(item, foods));
+    card.addEventListener("click", onSelect);
     return card;
 }
 

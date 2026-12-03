@@ -72,7 +72,7 @@ test("large searches report when the work limit prevents a complete answer", () 
     assert.equal(result.incomplete, true);
 });
 
-test("fridge browsing adds items, groups saved quantities, and recovers from save errors", async () => {
+test("fridge browsing adds items, orders unique food cards, and recovers from save errors", async () => {
     function element() {
         return {
             children: [], listeners: {}, attributes: {}, textContent: "", hidden: false,
@@ -97,11 +97,14 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
         { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient",
             foodValues: [{ value: "filler", quantity: 1 }, { value: "veggie", quantity: 1 }] },
         { _id: "fish", name: "Fish", catalogCategory: "Recipe", type: "ingredient",
-            foodValues: [{ value: "meat", quantity: 0.5 }, { value: "fish", quantity: 0.5 }] },
+            foodValues: [{ value: "meat", quantity: 0.5 }, { value: "fish", quantity: 0.5 }],
+            stats: { health: 1, hunger: 2, sanity: -1 } },
+        { _id: "morsel", name: "Morsel", catalogCategory: "Ingredient",
+            foodValues: [{ value: "meat", quantity: 0.5 }] },
         { _id: "seed", name: "Seed", catalogCategory: "Ingredient",
             foodValues: [{ value: "filler", quantity: 1 }] }
     ];
-    let saved = [{ id: "carrot", quantity: 2 }];
+    let saved = [{ id: "seed", quantity: 1 }, { id: "carrot", quantity: 2 }, { id: "morsel", quantity: 3 }];
     let failSave = false;
     let signedIn = true;
     let pauseSave = false;
@@ -155,18 +158,19 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     assert.equal(elements["[data-fridge-feedback]"].textContent, "");
     grid.children[0].listeners.click();
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }, { id: "fish", quantity: 2 }]);
+    assert.deepEqual(saved, [{ id: "seed", quantity: 1 }, { id: "carrot", quantity: 2 },
+        { id: "morsel", quantity: 3 }, { id: "fish", quantity: 2 }]);
     const list = elements["[data-fridge-list]"];
-    assert.deepEqual(list.children.filter((_, index) => index % 2 === 0).map(heading => heading.textContent),
-        ["fish", "meat", "veggie"]);
-    assert.equal(list.children[1].children[0].children[1].value, "2");
-    assert.equal(list.children[3].children[0].children[1].value, "2");
-    const quantity = list.children[1].children[0].children[1];
+    assert.deepEqual(list.children.map(wrapper => wrapper.children[0].children[0].textContent), ["Fish", "Morsel", "Carrot", "Seed"]);
+    assert.equal(list.children[0].children[0].className, "food-card");
+    assert.deepEqual(list.children[0].children[0].children[2].children.map(stat => stat.textContent), ["1", "2", "-1"]);
+    const quantity = list.children[0].children[1].children[0];
+    assert.equal(quantity.value, "2");
     quantity.value = "5";
     quantity.listeners.change();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(saved.find(entry => entry.id === "fish").quantity, 5);
-    assert.equal(list.children[3].children[0].children[1].value, "5");
+    assert.equal(list.children[0].children[1].children[0].value, "5");
 
     failSave = true;
     grid.children[0].listeners.click();
@@ -182,13 +186,13 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(saved.find(entry => entry.id === "fish").quantity, 6);
     pauseSave = false;
-    const storedFish = list.children[1].children[0].children[0];
+    const storedFish = list.children[0].children[0];
     assert.equal(storedFish.attributes["aria-label"], "Remove Fish from fridge");
-    assert.equal(storedFish.children[0].textContent, "Fish");
+    assert.equal(storedFish.children[1].textContent, "Fish");
     storedFish.listeners.click();
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }]);
-    assert.deepEqual(list.children.filter((_, index) => index % 2 === 0).map(heading => heading.textContent), ["veggie"]);
+    assert.deepEqual(saved, [{ id: "seed", quantity: 1 }, { id: "carrot", quantity: 2 }, { id: "morsel", quantity: 3 }]);
+    assert.deepEqual(list.children.map(wrapper => wrapper.children[0].children[0].textContent), ["Morsel", "Carrot", "Seed"]);
     assert.equal(elements["[data-fridge-feedback]"].textContent, "Fish removed from your fridge.");
     timer();
     assert.equal(elements["[data-fridge-feedback]"].textContent, "");
@@ -209,6 +213,6 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     assert.equal(grid.children[0].attributes["aria-label"], "Add Carrot to fridge");
     grid.children[0].listeners.click();
     assert.equal(elements["[data-fridge-feedback]"].textContent, "Sign in to add ingredients to your fridge.");
-    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }]);
+    assert.deepEqual(saved, [{ id: "seed", quantity: 1 }, { id: "carrot", quantity: 2 }, { id: "morsel", quantity: 3 }]);
     assert.equal(elements["[data-fridge-signin]"].hidden, false);
 });
