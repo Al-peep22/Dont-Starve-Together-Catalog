@@ -36,24 +36,57 @@ function recipeStatSummary(recipe) {
     }).join(" | ");
 }
 
-function filterRecipes(recipes, search, selectedIngredients, sort) {
+function foodHasValue(food, type) {
+    return Array.isArray(food?.foodValues) && food.foodValues.some(entry =>
+        typeof entry?.value === "string" && entry.value.trim().toLowerCase() === type &&
+        typeof entry.quantity === "number" && Number.isFinite(entry.quantity) && entry.quantity > 0);
+}
+
+function matchesFoodFilter(item, key, foods) {
+    const separator = key.indexOf(":");
+    const kind = key.slice(0, separator);
+    const id = key.slice(separator + 1);
+    const isIngredient = item.catalogCategory === "Ingredient" || item.type === "ingredient";
+    if (isIngredient) {
+        return kind === "food" ? String(item._id).toLowerCase() === id : foodHasValue(item, id);
+    }
+    const requirements = Array.isArray(item.ingredients) ? item.ingredients : [];
+    if (kind === "type") {
+        return requirements.some(entry => {
+            if (!entry || typeof entry !== "object") return false;
+            if ([entry.type, entry.value].some(value => typeof value === "string" && value.trim().toLowerCase() === id)) return true;
+            const food = foods.find(food => food.catalogCategory === "Ingredient" &&
+                String(food._id).toLowerCase() === String(entry.food_id || "").toLowerCase());
+            return foodHasValue(food, id);
+        });
+    }
+    const selected = foods.find(food => food.catalogCategory === "Ingredient" &&
+        String(food._id).toLowerCase() === id);
+    return requirements.some(entry => {
+        if (!entry || typeof entry !== "object") return false;
+        if (typeof entry.food_id === "string") {
+            if (entry.food_id.trim().toLowerCase() === id) return true;
+            return entry.cookedAllowed === true && Array.isArray(selected?.retrievalSources) &&
+                selected.retrievalSources.some(source =>
+                    String(source?.source_id || "").toLowerCase() === entry.food_id.toLowerCase() &&
+                    typeof source.relevance === "string" && /\b(cook|cooked)\b/i.test(source.relevance));
+        }
+        return [entry.type, entry.value].some(value =>
+            typeof value === "string" && foodHasValue(selected, value.trim().toLowerCase()));
+    });
+}
+
+function filterRecipes(recipes, search, selectedIngredients, sort, matchAll = true, foods = recipes) {
     const query = search.trim().toLowerCase();
     return recipes.filter(recipe => {
         if (!String(recipe.name || "").toLowerCase().includes(query)) {
             return false;
         }
-        if (selectedIngredients.length && (recipe.catalogCategory === "Ingredient" || recipe.type === "ingredient")) {
+        const matches = selectedIngredients.map(key => matchesFoodFilter(recipe, key, foods));
+        if (matches.length && !(matchAll ? matches.every(Boolean) : matches.some(Boolean))) {
             return false;
         }
-        const ingredients = recipeIngredients(recipe);
-        const keys = new Set(ingredients.map(ingredient => ingredient.key));
-        if (!selectedIngredients.every(key => keys.has(key))) {
-            return false;
-        }
-        const selectedAlternatives = new Set(ingredients
-            .filter(ingredient => ingredient.alternative && selectedIngredients.includes(ingredient.key))
-            .map(ingredient => ingredient.key));
-        return selectedAlternatives.size <= 1;
+        return true;
     }).sort((left, right) => {
         if (sort !== "name") {
             const leftScore = recipeScore(left, sort);
@@ -96,17 +129,25 @@ function setupRecipeFilters(page, items, render, initialType = null) {
     const controls = page.querySelector("[data-recipe-controls]");
     const search = page.querySelector("[data-recipe-search]");
     const sort = page.querySelector("[data-recipe-sort]");
+    const matchAll = page.querySelector("[data-match-all]");
     const options = page.querySelector("[data-recipe-options]");
     const typeOptions = page.querySelector("[data-type-options]");
     const ingredientOptions = page.querySelector("[data-ingredient-options]");
     const typeSummary = page.querySelector("[data-type-summary]");
     const ingredientSummary = page.querySelector("[data-ingredient-summary]");
     const count = page.querySelector("[data-recipe-count]");
-    const ingredients = [...new Set(foods.filter(item =>
+    const ingredientKeys = foods.filter(item => item.catalogCategory === "Ingredient")
+        .map(item => `food:${String(item._id).trim().toLowerCase()}`);
+    const valueKeys = foods.filter(item => item.catalogCategory === "Ingredient")
+        .flatMap(item => Array.isArray(item.foodValues) ? item.foodValues : [])
+        .filter(entry => typeof entry?.value === "string" && entry.value.trim() &&
+            typeof entry.quantity === "number" && entry.quantity > 0)
+        .map(entry => `type:${entry.value.trim().toLowerCase()}`);
+    const ingredients = [...new Set([...ingredientKeys, ...valueKeys, ...foods.filter(item =>
         item.catalogCategory === "Recipe" && item.type !== "ingredient"
     ).flatMap(recipe =>
         recipeIngredients(recipe).map(ingredient => ingredient.key)
-    ))].sort((left, right) => left.slice(left.indexOf(":") + 1)
+    )])].sort((left, right) => left.slice(left.indexOf(":") + 1)
         .localeCompare(right.slice(right.indexOf(":") + 1)) || left.localeCompare(right));
 
     function addOption(container, key) {
@@ -147,19 +188,25 @@ function setupRecipeFilters(page, items, render, initialType = null) {
         ingredientOptions.appendChild(group);
     }
 
+    let fridgeEnabled = false;
+    let fridgeResult = { matches: new Set(), incomplete: false };
     function update() {
         const selected = [...new Set([...options.querySelectorAll("input:checked")].map(input => input.value))];
-        const results = filterRecipes(foods, search.value, selected, sort.value);
+        const results = filterRecipes(foods, search.value, selected, sort.value, matchAll.checked, foods)
+            .filter(item => !fridgeEnabled || fridgeResult.matches.has(item));
         const types = selected.filter(key => key.startsWith("type:")).length;
         const foodCount = selected.length - types;
         typeSummary.textContent = `Food value types${types ? ` (${types} selected)` : ""}`;
         ingredientSummary.textContent = `Specific ingredients${foodCount ? ` (${foodCount} selected)` : ""}`;
         count.textContent = `${results.length} ${results.length === 1 ? "entry" : "entries"} found.`;
+        page.querySelector("[data-fridge-warning]").textContent = fridgeEnabled && fridgeResult.incomplete
+            ? "Some recipes could not be fully checked because data is incomplete or the search limit was reached. Results may be missing or affected by unknown recipe priority." : "";
         render(results);
     }
 
     search.addEventListener("input", update);
     sort.addEventListener("change", update);
+    matchAll.addEventListener("change", update);
     options.addEventListener("change", event => {
         if (event.target.type === "checkbox") {
             for (const checkbox of options.querySelectorAll("input[type=checkbox]")) {
@@ -181,6 +228,11 @@ function setupRecipeFilters(page, items, render, initialType = null) {
     }
     controls.disabled = false;
     update();
+    return (enabled, result) => {
+        fridgeEnabled = enabled;
+        fridgeResult = result;
+        update();
+    };
 }
 
 const trimmedFoodImages = new Map();

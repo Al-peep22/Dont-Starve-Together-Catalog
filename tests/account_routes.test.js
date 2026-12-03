@@ -48,6 +48,8 @@ test("account routes require sessions and persist favorites through sign-in", as
             const account = accounts.get(userId);
             account.favorites = account.favorites.filter(item => item.category !== category || item.id !== id);
         }
+        async getFridge(userId) { return accounts.get(userId).fridge || []; }
+        async saveFridge(userId, fridge) { accounts.get(userId).fridge = fridge; }
     }
 
     let updatedEntry;
@@ -106,6 +108,7 @@ test("account routes require sessions and persist favorites through sign-in", as
 
     const anonymous = await post("/api/favorites", { category: "Lore", id: "2", name: "Story" });
     assert.equal(anonymous.status, 401);
+    assert.equal((await fetch(base + "/api/fridge")).status, 401);
     const blocked = await fetch(base + "/api/auth/login", {
         method: "POST",
         headers: { ...headers, Origin: "https://other.example" },
@@ -180,6 +183,23 @@ test("account routes require sessions and persist favorites through sign-in", as
     const login = await post("/api/auth/login", { identifier: "MIXEDCASE", password });
     assert.equal(login.status, 200);
     const newCookie = login.headers.get("set-cookie").split(";")[0];
+    const putFridge = (fridge, currentCookie = newCookie) => fetch(base + "/api/fridge", {
+        method: "PUT",
+        headers: { ...headers, Cookie: currentCookie },
+        body: JSON.stringify({ fridge })
+    });
+    assert.equal((await putFridge([{ id: "carrot", quantity: 0 }])).status, 400);
+    assert.equal((await putFridge([{ id: "carrot", quantity: 1 }, { id: "carrot", quantity: 2 }])).status, 400);
+    const savedFridge = await putFridge([{ id: "carrot", quantity: 3 }]);
+    assert.equal(savedFridge.status, 200);
+    assert.deepEqual(await savedFridge.json(), [{ id: "carrot", quantity: 3 }]);
+    assert.deepEqual(await (await fetch(base + "/api/fridge", { headers: { Cookie: newCookie } })).json(),
+        [{ id: "carrot", quantity: 3 }]);
+    assert.deepEqual(await (await fetch(base + "/api/fridge", { headers: { Cookie: adminCookie } })).json(), []);
+    assert.equal((await fetch(base + "/api/fridge", {
+        method: "PUT", headers: { ...headers, Origin: "https://other.example", Cookie: newCookie },
+        body: JSON.stringify({ fridge: [] })
+    })).status, 403);
     const favorites = await fetch(base + "/api/favorites", { headers: { Cookie: newCookie } });
     assert.equal((await favorites.json())[0].name, "Story");
     const removal = await fetch(base + "/api/favorites", {

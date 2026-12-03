@@ -25,15 +25,19 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
             },
             async updateOne(query, update) {
                 const user = accounts.find(account => account._id === query._id);
+                if (!user) return { matchedCount: 0 };
                 if (update.$push) {
                     const favorite = update.$push.favorites;
                     if (!user.favorites.some(item => item.category === favorite.category && item.id === favorite.id)) {
                         user.favorites.push(favorite);
                     }
-                } else {
+                } else if (update.$pull) {
                     const { category, id } = update.$pull.favorites;
                     user.favorites = user.favorites.filter(item => item.category !== category || item.id !== id);
+                } else if (update.$set) {
+                    Object.assign(user, update.$set);
                 }
+                return { matchedCount: 1 };
             }
         },
         sessions: {
@@ -85,6 +89,10 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
     assert.deepEqual(await service.getFavorites(second._id), []);
     await service.removeFavorite(first._id, "Lore", "2");
     assert.deepEqual(await service.getFavorites(first._id), []);
+    await service.saveFridge(first._id, [{ id: "carrot", quantity: 2 }]);
+    assert.deepEqual(await service.getFridge(first._id), [{ id: "carrot", quantity: 2 }]);
+    assert.deepEqual(await service.getFridge(second._id), []);
+    await assert.rejects(service.saveFridge("missing", []), /Account no longer exists/);
 
     await service.deleteSession(token);
     assert.equal(await service.getSession(token), null);

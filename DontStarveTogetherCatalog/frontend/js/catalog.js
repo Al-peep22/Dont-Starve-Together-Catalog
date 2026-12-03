@@ -128,7 +128,8 @@ async function loadListPage(page) {
             page.foodItems = items;
             setupFoodDialog();
             const params = new URLSearchParams(window.location.search);
-            setupRecipeFilters(page, items, results => renderList(page, results, "No recipes or ingredients match your filters."), params.get("type"));
+            const updateFridge = setupRecipeFilters(page, items, results => renderList(page, results, "No recipes or ingredients match your filters."), params.get("type"));
+            setupFridge(page, items, updateFridge);
             if (params.get("food") === "Ingredient" && params.has("id")) {
                 const item = items.find(food => food.catalogCategory === "Ingredient" && String(food._id) === params.get("id"));
                 if (item) {

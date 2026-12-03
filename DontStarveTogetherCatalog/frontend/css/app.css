@@ -364,17 +364,76 @@ main {
 }
 
 .recipe-filters {
-    display: grid;
-    gap: 8px;
-    max-width: 600px;
     margin: 20px 0 12px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.recipe-search-bar {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+}
+
+.recipe-search-bar > input {
+    flex: 1;
+    min-width: 0;
+}
+
+.recipe-filter-menu {
+    position: relative;
+}
+
+.recipe-filter-menu > summary {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    background: #0e0c19;
+    cursor: pointer;
+    list-style: none;
+}
+
+.recipe-filter-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.recipe-filter-menu > summary svg {
+    width: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.recipe-filter-menu > summary:focus-visible {
+    outline: 3px solid #38bdf8;
+    outline-offset: 3px;
+}
+
+.recipe-filter-panel {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 6px);
+    right: 0;
+    width: min(480px, calc(100vw - 48px));
+    max-height: min(75vh, 650px);
+    overflow-y: auto;
+    display: grid;
+    gap: 10px;
     padding: 16px;
     border: 1px solid #d1d5db;
-    border-radius: 8px;
+    border-radius: 6px;
+    background: #171522;
+    box-shadow: 0 8px 20px rgb(0 0 0 / 50%);
 }
 
 .recipe-filters input[type="search"],
-.recipe-filters select {
+.recipe-filters select,
+.recipe-filters input[type="number"] {
     width: 100%;
     padding: 8px;
     color: #171522;
@@ -423,6 +482,36 @@ main {
     padding: 5px 10px;
     color: #171522;
     cursor: pointer;
+}
+
+.fridge > summary {
+    cursor: pointer;
+}
+
+.fridge fieldset {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 10px;
+    border: 1px solid #d1d5db;
+}
+
+.fridge button {
+    padding: 5px 10px;
+    color: #171522;
+    cursor: pointer;
+}
+
+.fridge ul {
+    list-style: none;
+}
+
+.fridge li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+    margin-top: 6px;
 }
 
 .visually-hidden {

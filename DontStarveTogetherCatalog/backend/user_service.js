@@ -153,6 +153,23 @@ class UserService {
             return user.favorites || [];
         });
     }
+
+    async getFridge(userId) {
+        return this.#withDatabase(async database => {
+            const user = await database.collection("catalog_accounts").findOne(
+                { _id: userId }, { projection: { fridge: 1 } }
+            );
+            if (!user) throw new Error("Account no longer exists.");
+            return user.fridge || [];
+        });
+    }
+
+    async saveFridge(userId, fridge) {
+        const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { _id: userId }, { $set: { fridge } }
+        ));
+        if (!result.matchedCount) throw new Error("Account no longer exists.");
+    }
 }
 
 module.exports = UserService;

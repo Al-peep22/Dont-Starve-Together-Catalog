@@ -118,10 +118,11 @@ function requireSameOriginJson(req, res, next) {
 
 router.use("/api/auth", requireSameOriginJson);
 router.use("/api/favorites", requireSameOriginJson);
+router.use("/api/fridge", requireSameOriginJson);
 
 function requireUser(req, res, next) {
     if (!req.catalogUser) {
-        return res.status(401).json({ error: "Sign in to manage favorites." });
+        return res.status(401).json({ error: "Sign in to manage your account." });
     }
     next();
 }
@@ -262,6 +263,31 @@ router.get("/api/auth/me", loadOptionalUser, (req, res) => {
 router.get("/api/favorites", loadOptionalUser, requireUser, async (req, res, next) => {
     try {
         res.json(await userService.getFavorites(req.catalogUser._id));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get("/api/fridge", loadOptionalUser, requireUser, async (req, res, next) => {
+    try {
+        res.json(await userService.getFridge(req.catalogUser._id));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put("/api/fridge", loadOptionalUser, requireUser, async (req, res, next) => {
+    const fridge = req.body?.fridge;
+    if (!Array.isArray(fridge) || fridge.length > 500 || fridge.some(entry =>
+        !entry || typeof entry.id !== "string" || !entry.id.trim() || entry.id.length > 200 ||
+        !Number.isSafeInteger(entry.quantity) || entry.quantity < 1 || entry.quantity > 9999
+    ) || new Set(fridge.map(entry => entry.id)).size !== fridge.length) {
+        return res.status(400).json({ error: "Provide unique ingredient IDs and quantities from 1 to 9999." });
+    }
+    try {
+        const entries = fridge.map(({ id, quantity }) => ({ id, quantity }));
+        await userService.saveFridge(req.catalogUser._id, entries);
+        res.json(entries);
     } catch (error) {
         next(error);
     }

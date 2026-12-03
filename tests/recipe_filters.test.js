@@ -36,7 +36,7 @@ test("search and ingredient filters combine, including listed alternatives", () 
     assert.deepEqual(names(context.filterRecipes(recipes, "", ["food:glow_berry", "type:fruit"], "name")), [
         "Berry Dish"
     ]);
-    assert.deepEqual(names(context.filterRecipes(recipes, "", ["food:glow_berry", "food:lesser_glow_berry"], "name")), []);
+    assert.deepEqual(names(context.filterRecipes(recipes, "", ["food:glow_berry", "food:lesser_glow_berry"], "name")), ["Glow Berry Mousse"]);
     assert.deepEqual(names(context.filterRecipes(recipes, "not a recipe", [], "name")), []);
 });
 
@@ -74,13 +74,34 @@ test("specific foods are grouped by their recorded values, with unknowns kept av
     assert.deepEqual(Array.from(groups.get("other / unknown")), ["food:no_values", "food:missing"]);
 });
 
-test("food list includes ingredients until a recipe requirement is selected", () => {
+test("food list includes ingredients that match a specific ingredient filter", () => {
     const foods = [
-        { name: "Carrot", catalogCategory: "Ingredient", type: "ingredient", ingredients: [{ food_id: "carrot" }] },
+        { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient", type: "ingredient", ingredients: [{ food_id: "carrot" }] },
         { name: "Carrot Dish", catalogCategory: "Recipe", ingredients: [{ food_id: "carrot" }] }
     ];
     assert.deepEqual(names(context.filterRecipes(foods, "carrot", [], "name")), ["Carrot", "Carrot Dish"]);
-    assert.deepEqual(names(context.filterRecipes(foods, "", ["food:carrot"], "name")), ["Carrot Dish"]);
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["food:carrot"], "name")), ["Carrot", "Carrot Dish"]);
+});
+
+test("food values match ingredients, recipe values, types, and required specific foods", () => {
+    const foods = [
+        { _id: "morsel", name: "Morsel", catalogCategory: "Ingredient", foodValues: [{ value: "meat", quantity: 0.5 }] },
+        { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient", foodValues: [{ value: "veggie", quantity: 1 }] },
+        { name: "Fixed meat", catalogCategory: "Recipe", ingredients: [{ food_id: "morsel", quantity: 2 }] },
+        { name: "Meat value", catalogCategory: "Recipe", ingredients: [{ value: "meat", quantity: 1.5 }] },
+        { name: "Meat type", catalogCategory: "Recipe", ingredients: [{ type: "meat", quantity: 1 }] },
+        { name: "Vegetables", catalogCategory: "Recipe", ingredients: [{ type: "veggie", quantity: 1 }] }
+    ];
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["type:meat"], "name")), [
+        "Fixed meat", "Meat type", "Meat value", "Morsel"
+    ]);
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["food:morsel"], "name")), [
+        "Fixed meat", "Meat type", "Meat value", "Morsel"
+    ]);
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["type:meat", "type:veggie"], "name", false)), [
+        "Carrot", "Fixed meat", "Meat type", "Meat value", "Morsel", "Vegetables"
+    ]);
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["type:meat", "type:veggie"], "name", true)), []);
 });
 
 test("initializing food filters renders the list and enables controls", () => {
@@ -89,12 +110,17 @@ test("initializing food filters renders the list and enables controls", () => {
         "[data-recipe-controls]", "[data-recipe-search]", "[data-recipe-sort]",
         "[data-recipe-options]", "[data-type-options]", "[data-ingredient-options]",
         "[data-type-summary]", "[data-ingredient-summary]", "[data-recipe-count]",
-        "[data-clear-ingredients]"
+        "[data-clear-ingredients]", "[data-match-all]", "[data-fridge-warning]"
     ]) {
-        elements[selector] = { addEventListener() {}, querySelectorAll: () => [] };
+        elements[selector] = { addEventListener() {}, querySelectorAll: () => [], appendChild() {} };
     }
+    context.document = {
+        createElement: () => ({ append() {}, appendChild() {} }),
+        createTextNode: text => ({ textContent: text })
+    };
     elements["[data-recipe-search]"].value = "";
     elements["[data-recipe-sort]"].value = "name";
+    elements["[data-match-all]"].checked = true;
     let rendered;
     context.setupRecipeFilters(
         { querySelector: selector => elements[selector] },
@@ -121,10 +147,12 @@ test("a food type link initializes the matching recipe filter, including types w
             "[data-recipe-sort]": { value: "name", addEventListener() {} },
             "[data-recipe-options]": options,
             "[data-type-options]": typeOptions,
-            "[data-ingredient-options]": {},
+            "[data-ingredient-options]": { appendChild() {} },
             "[data-type-summary]": {},
             "[data-ingredient-summary]": {},
             "[data-recipe-count]": {},
+            "[data-fridge-warning]": {},
+            "[data-match-all]": { checked: true, addEventListener() {} },
             "[data-clear-ingredients]": { addEventListener() {} }
         };
         context.document = {
