@@ -130,7 +130,7 @@ function setupFridge(page, foods, onChange) {
     const status = section.querySelector("[data-fridge-status]");
     const feedback = section.querySelector("[data-fridge-feedback]");
     const door = section.querySelector("[data-fridge-door]");
-    const inventory = foods.filter(food => food.catalogCategory === "Ingredient" && food._id != null)
+    const inventory = foods.filter(food => isFoodIngredient(food) && food._id != null)
         .sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
     const inventoryByKey = new Map(inventory.map(food => [`food:${String(food._id).trim().toLowerCase()}`, food]));
     let fridge = [];
@@ -233,8 +233,19 @@ function setupFridge(page, foods, onChange) {
                 const food = inventoryByKey.get(key);
                 const name = food?.name || `Unavailable ingredient: ${entry.id}`;
                 const row = document.createElement("li");
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.className = "fridge-stored-item";
+                remove.setAttribute("aria-label", `Remove ${name} from fridge`);
+                const picture = document.createElement("span");
+                picture.className = "fridge-stored-picture";
+                if (food) addFoodImage(picture, food);
+                else addNamedImage(picture, name);
                 const text = document.createElement("span");
                 text.textContent = name;
+                remove.append(picture, text);
+                remove.addEventListener("click", () =>
+                    save(fridge.filter(item => item.id !== entry.id), `${name} removed from your fridge.`));
                 const quantity = document.createElement("input");
                 quantity.type = "number";
                 quantity.min = "1";
@@ -251,12 +262,7 @@ function setupFridge(page, foods, onChange) {
                     }
                     save(fridge.map(item => item.id === entry.id ? { ...item, quantity: amount } : item));
                 });
-                const remove = document.createElement("button");
-                remove.type = "button";
-                remove.textContent = "Remove";
-                remove.setAttribute("aria-label", `Remove ${name} from fridge`);
-                remove.addEventListener("click", () => save(fridge.filter(item => item.id !== entry.id)));
-                row.append(text, quantity, remove);
+                row.append(remove, quantity);
                 group.appendChild(row);
             }
             list.append(heading, group);

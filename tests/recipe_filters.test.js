@@ -104,6 +104,17 @@ test("food values match ingredients, recipe values, types, and required specific
     assert.deepEqual(names(context.filterRecipes(foods, "", ["type:meat", "type:veggie"], "name", true)), []);
 });
 
+test("ingredients stored in the recipe collection participate in food filters", () => {
+    const foods = [
+        { _id: "morsel", name: "Morsel", catalogCategory: "Recipe", type: "ingredient",
+            foodValues: [{ value: "meat", quantity: 0.5 }] },
+        { _id: "dish", name: "Dish", catalogCategory: "Recipe", type: "dish",
+            ingredients: [{ value: "meat", quantity: 1 }] }
+    ];
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["food:morsel"], "name")), ["Dish", "Morsel"]);
+    assert.deepEqual(names(context.filterRecipes(foods, "", ["type:meat"], "name")), ["Dish", "Morsel"]);
+});
+
 test("initializing food filters renders the list and enables controls", () => {
     const elements = {};
     for (const selector of [
@@ -166,11 +177,13 @@ test("a food type link initializes the matching recipe filter, including types w
         let results;
         context.setupRecipeFilters({ querySelector: selector => elements[selector] }, [
             { _id: "dish", name: "Dish", catalogCategory: "Recipe", ingredients: [{ type: "meat" }] },
-            { _id: "food", name: "Food", catalogCategory: "Ingredient" }
+            { _id: "food", name: "Food", catalogCategory: "Recipe", type: "ingredient",
+                foodValues: [{ value: "veggie", quantity: 1 }] }
         ], value => { results = value; }, type);
         return { results: names(results), selected: typeOptions.querySelectorAll().filter(input => input.checked).map(input => input.value) };
     }
     assert.deepEqual(run("MEAT"), { results: ["Dish"], selected: ["type:meat"] });
+    assert.deepEqual(run("veggie"), { results: ["Food"], selected: ["type:veggie"] });
     assert.deepEqual(run("fruit"), { results: [], selected: ["type:fruit"] });
 });
 

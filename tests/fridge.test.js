@@ -96,7 +96,7 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     const items = [
         { _id: "carrot", name: "Carrot", catalogCategory: "Ingredient",
             foodValues: [{ value: "filler", quantity: 1 }, { value: "veggie", quantity: 1 }] },
-        { _id: "fish", name: "Fish", catalogCategory: "Ingredient",
+        { _id: "fish", name: "Fish", catalogCategory: "Recipe", type: "ingredient",
             foodValues: [{ value: "meat", quantity: 0.5 }, { value: "fish", quantity: 0.5 }] },
         { _id: "seed", name: "Seed", catalogCategory: "Ingredient",
             foodValues: [{ value: "filler", quantity: 1 }] }
@@ -170,10 +170,16 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     assert.equal(elements["[data-fridge-status]"].textContent, "Unable to save fridge (status 500).");
     assert.equal(saved.find(entry => entry.id === "fish").quantity, 5);
     failSave = false;
-    list.children[1].children[0].children[2].listeners.click();
+    const storedFish = list.children[1].children[0].children[0];
+    assert.equal(storedFish.attributes["aria-label"], "Remove Fish from fridge");
+    assert.equal(storedFish.children[0].textContent, "Fish");
+    storedFish.listeners.click();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }]);
     assert.deepEqual(list.children.filter((_, index) => index % 2 === 0).map(heading => heading.textContent), ["veggie"]);
+    assert.equal(elements["[data-fridge-feedback]"].textContent, "Fish removed from your fridge.");
+    timer();
+    assert.equal(elements["[data-fridge-feedback]"].textContent, "");
     elements["[data-fridge-back]"].listeners.click();
     assert.equal(elements["[data-fridge-back]"].hidden, true);
     elements["[data-fridge-door]"].open = true;

@@ -42,12 +42,15 @@ function foodHasValue(food, type) {
         typeof entry.quantity === "number" && Number.isFinite(entry.quantity) && entry.quantity > 0);
 }
 
+function isFoodIngredient(item) {
+    return item.catalogCategory === "Ingredient" || item.type === "ingredient";
+}
+
 function matchesFoodFilter(item, key, foods) {
     const separator = key.indexOf(":");
     const kind = key.slice(0, separator);
     const id = key.slice(separator + 1);
-    const isIngredient = item.catalogCategory === "Ingredient" || item.type === "ingredient";
-    if (isIngredient) {
+    if (isFoodIngredient(item)) {
         return kind === "food" ? String(item._id).toLowerCase() === id : foodHasValue(item, id);
     }
     const requirements = Array.isArray(item.ingredients) ? item.ingredients : [];
@@ -55,12 +58,12 @@ function matchesFoodFilter(item, key, foods) {
         return requirements.some(entry => {
             if (!entry || typeof entry !== "object") return false;
             if ([entry.type, entry.value].some(value => typeof value === "string" && value.trim().toLowerCase() === id)) return true;
-            const food = foods.find(food => food.catalogCategory === "Ingredient" &&
+            const food = foods.find(food => isFoodIngredient(food) &&
                 String(food._id).toLowerCase() === String(entry.food_id || "").toLowerCase());
             return foodHasValue(food, id);
         });
     }
-    const selected = foods.find(food => food.catalogCategory === "Ingredient" &&
+    const selected = foods.find(food => isFoodIngredient(food) &&
         String(food._id).toLowerCase() === id);
     return requirements.some(entry => {
         if (!entry || typeof entry !== "object") return false;
@@ -137,9 +140,9 @@ function setupRecipeFilters(page, items, render, initialType = null) {
     const typeSummary = page.querySelector("[data-type-summary]");
     const ingredientSummary = page.querySelector("[data-ingredient-summary]");
     const count = page.querySelector("[data-recipe-count]");
-    const ingredientKeys = foods.filter(item => item.catalogCategory === "Ingredient")
+    const ingredientKeys = foods.filter(isFoodIngredient)
         .map(item => `food:${String(item._id).trim().toLowerCase()}`);
-    const valueKeys = foods.filter(item => item.catalogCategory === "Ingredient")
+    const valueKeys = foods.filter(isFoodIngredient)
         .flatMap(item => Array.isArray(item.foodValues) ? item.foodValues : [])
         .filter(entry => typeof entry?.value === "string" && entry.value.trim() &&
             typeof entry.quantity === "number" && entry.quantity > 0)
