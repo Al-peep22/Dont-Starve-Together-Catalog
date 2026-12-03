@@ -243,11 +243,37 @@ test("food cards center the image and display health, hunger and sanity in order
     image.listeners.error();
     assert.equal(image.src, "/images/food/ingredients/carrot.webp");
     image.listeners.error();
+    assert.equal(image.src, "/api/ingredient-image/Carrot");
+    image.listeners.error();
     assert.equal(image.replacement.textContent, "Missing Carrot");
     assert.deepEqual(card.children[2].children.map(stat => stat.textContent), ["1", "12", "0"]);
     assert.deepEqual(card.children[2].children.map(stat => stat.attributes["aria-label"]), [
         "health: 1", "hunger: 12", "sanity: 0"
     ]);
+});
+
+test("ingredient images fall back to matching the ingredient ID", () => {
+    const container = { children: [], appendChild(node) { this.children.push(node); } };
+    context.document = {
+        createElement: () => ({
+            listeners: {},
+            addEventListener(event, callback) { this.listeners[event] = callback; },
+            replaceWith(node) { this.replacement = node; }
+        })
+    };
+    context.addFoodImage(container, {
+        _id: "cooked_ripe_stone_fruit", name: "Cooked Stone Fruit",
+        image: "cooked_ripe_stone_fruit.png", catalogCategory: "Ingredient"
+    });
+    const image = container.children[0];
+    image.listeners.error();
+    assert.equal(image.src, "/images/food/ingredients/cooked_ripe_stone_fruit.webp");
+    image.listeners.error();
+    assert.equal(image.src, "/api/ingredient-image/cooked_ripe_stone_fruit");
+    image.listeners.error();
+    assert.equal(image.src, "/api/ingredient-image/Cooked_Stone_Fruit");
+    image.listeners.error();
+    assert.equal(image.replacement.textContent, "Missing Cooked Stone Fruit");
 });
 
 test("ingredient and recipe details display their own data and available preparation", async () => {

@@ -461,6 +461,25 @@ router.get("/api/forms", async (req, res) => {
     }
 });
 
+router.get("/api/ingredient-image/:id", (req, res, next) => {
+    if (!/^[a-z0-9_-]{1,200}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: "Invalid ingredient image ID." });
+    }
+    try {
+        const directory = path.join(__dirname, "..", "..", "frontend", "images", "food", "ingredients");
+        const key = req.params.id.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (!key) return res.status(400).json({ error: "Invalid ingredient image ID." });
+        const image = fs.readdirSync(directory, { withFileTypes: true })
+            .filter(entry => entry.isFile() && /\.(png|webp)$/i.test(entry.name) &&
+                path.parse(entry.name).name.toLowerCase().replace(/[^a-z0-9]/g, "") === key)
+            .map(entry => entry.name).sort()[0];
+        if (!image) return res.sendStatus(404);
+        res.sendFile(path.join(directory, image));
+    } catch (error) {
+        next(error);
+    }
+});
+
 router.get("/api/food-source-images", (req, res, next) => {
     try {
         const imageRoot = path.join(__dirname, "..", "..", "frontend", "images");

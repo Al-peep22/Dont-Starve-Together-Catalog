@@ -136,6 +136,8 @@ function setupFridge(page, foods, onChange) {
     let fridge = [];
     let feedbackTimer;
     let feedbackAnimation;
+    let accountState = "loading";
+    let saving = false;
     const recipes = foods.filter(food => food.catalogCategory === "Recipe" && food.type !== "ingredient");
     let result = { matches: new Set(), incomplete: false };
 
@@ -198,6 +200,18 @@ function setupFridge(page, foods, onChange) {
             label.textContent = name;
             button.append(picture, label);
             button.addEventListener("click", () => {
+                if (accountState !== "ready") {
+                    const message = accountState === "signed-out"
+                        ? "Sign in to add ingredients to your fridge."
+                        : accountState === "loading" ? "Your fridge is still loading." : "Unable to load your fridge. Refresh and try again.";
+                    status.textContent = message;
+                    showFeedback(message);
+                    return;
+                }
+                if (saving) {
+                    status.textContent = "Saving fridge. Please wait.";
+                    return;
+                }
                 const id = String(food._id);
                 const existing = fridge.find(entry => entry.id === id);
                 const amount = (existing?.quantity || 0) + 1;
@@ -269,11 +283,29 @@ function setupFridge(page, foods, onChange) {
         }
     }
 
-    async function save(next, message = "") {
-        fields.disabled = true;
+    function clearFeedback() {
         clearTimeout(feedbackTimer);
         if (feedbackAnimation) feedbackAnimation.cancel();
         feedback.textContent = "";
+    }
+
+    function showFeedback(message) {
+        clearFeedback();
+        feedback.textContent = message;
+        if (typeof feedback.animate === "function") {
+            feedbackAnimation = feedback.animate([
+                { opacity: 1, offset: 0 },
+                { opacity: 1, offset: 0.7 },
+                { opacity: 0, offset: 1 }
+            ], { duration: 3000, fill: "forwards" });
+        }
+        feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
+    }
+
+    async function save(next, message = "") {
+        saving = true;
+        fields.disabled = true;
+        clearFeedback();
         status.textContent = "Saving fridge...";
         try {
             const response = await fetch("/api/fridge", {
@@ -286,22 +318,13 @@ function setupFridge(page, foods, onChange) {
             render();
             update();
             status.textContent = "Your fridge is ready.";
-            if (message) {
-                feedback.textContent = message;
-                if (typeof feedback.animate === "function") {
-                    feedbackAnimation = feedback.animate([
-                        { opacity: 1, offset: 0 },
-                        { opacity: 1, offset: 0.7 },
-                        { opacity: 0, offset: 1 }
-                    ], { duration: 3000, fill: "forwards" });
-                }
-                feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
-            }
+            if (message) showFeedback(message);
         } catch (error) {
             console.error("Failed to save fridge:", error);
             status.textContent = error.message;
             render();
         } finally {
+            saving = false;
             fields.disabled = false;
         }
     }
@@ -317,6 +340,7 @@ function setupFridge(page, foods, onChange) {
         return response.json();
     }).then(({ user }) => {
         if (!user) {
+            accountState = "signed-out";
             status.textContent = "Sign in to save and search your fridge.";
             section.querySelector("[data-fridge-signin]").hidden = false;
             return null;
@@ -327,10 +351,12 @@ function setupFridge(page, foods, onChange) {
         }).then(entries => {
             fridge = entries;
             render();
+            accountState = "ready";
             fields.disabled = false;
             status.textContent = "Your fridge is ready.";
         });
     }).catch(error => {
+        accountState = "error";
         console.error("Failed to load fridge:", error);
         status.textContent = error.message;
     });

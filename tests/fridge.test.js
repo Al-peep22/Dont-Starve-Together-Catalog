@@ -103,6 +103,9 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     ];
     let saved = [{ id: "carrot", quantity: 2 }];
     let failSave = false;
+    let signedIn = true;
+    let pauseSave = false;
+    let releaseSave;
     let timer;
     const ui = vm.createContext({
         document: { createElement: element },
@@ -110,9 +113,10 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
         clearTimeout() {},
         console: { error() {} },
         fetch: async (url, options) => {
-            if (url === "/api/auth/me") return { ok: true, json: async () => ({ user: {} }) };
+            if (url === "/api/auth/me") return { ok: true, json: async () => ({ user: signedIn ? {} : null }) };
             if (options?.method === "PUT") {
                 if (failSave) return { ok: false, status: 500 };
+                if (pauseSave) await new Promise(resolve => { releaseSave = resolve; });
                 saved = JSON.parse(options.body).fridge;
             }
             return { ok: true, json: async () => saved };
@@ -170,6 +174,14 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     assert.equal(elements["[data-fridge-status]"].textContent, "Unable to save fridge (status 500).");
     assert.equal(saved.find(entry => entry.id === "fish").quantity, 5);
     failSave = false;
+    pauseSave = true;
+    grid.children[0].listeners.click();
+    grid.children[0].listeners.click();
+    assert.equal(elements["[data-fridge-status]"].textContent, "Saving fridge. Please wait.");
+    releaseSave();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(saved.find(entry => entry.id === "fish").quantity, 6);
+    pauseSave = false;
     const storedFish = list.children[1].children[0].children[0];
     assert.equal(storedFish.attributes["aria-label"], "Remove Fish from fridge");
     assert.equal(storedFish.children[0].textContent, "Fish");
@@ -188,4 +200,15 @@ test("fridge browsing adds items, groups saved quantities, and recovers from sav
     elements["[data-fridge-door]"].open = false;
     elements["[data-fridge-door]"].listeners.toggle();
     assert.equal(elements["[data-fridge-door-label]"].textContent, "Open fridge door");
+
+    signedIn = false;
+    elements["[data-fridge-fields]"].disabled = true;
+    ui.setupFridge({ querySelector: () => section }, items, () => {});
+    await new Promise(resolve => setImmediate(resolve));
+    grid.children.find(button => button.attributes["aria-label"] === "Browse veggie ingredients").listeners.click();
+    assert.equal(grid.children[0].attributes["aria-label"], "Add Carrot to fridge");
+    grid.children[0].listeners.click();
+    assert.equal(elements["[data-fridge-feedback]"].textContent, "Sign in to add ingredients to your fridge.");
+    assert.deepEqual(saved, [{ id: "carrot", quantity: 2 }]);
+    assert.equal(elements["[data-fridge-signin]"].hidden, false);
 });

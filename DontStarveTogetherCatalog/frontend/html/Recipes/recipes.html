@@ -48,16 +48,16 @@
                             <p data-fridge-status role="status">Loading fridge...</p>
                             <a href="/pages/profile.html" data-fridge-signin hidden>Sign in</a>
                             <p class="fridge-feedback" data-fridge-feedback role="status" aria-live="polite"></p>
+                            <details>
+                                <summary>Ingredients</summary>
+                                <button type="button" class="fridge-back" data-fridge-back hidden>
+                                    <img src="/images/text/icon_backarrow.png" alt=""> Back to food types
+                                </button>
+                                <p data-fridge-browse-label>Choose a food type.</p>
+                                <div class="fridge-grid" data-fridge-grid></div>
+                            </details>
                             <fieldset data-fridge-fields disabled>
                                 <label><input type="checkbox" data-fridge-enabled> Show only recipes craftable from my fridge</label>
-                                <details>
-                                    <summary>Ingredients</summary>
-                                    <button type="button" class="fridge-back" data-fridge-back hidden>
-                                        <img src="/images/text/icon_backarrow.png" alt=""> Back to food types
-                                    </button>
-                                    <p data-fridge-browse-label>Choose a food type.</p>
-                                    <div class="fridge-grid" data-fridge-grid></div>
-                                </details>
                                 <details data-fridge-door>
                                     <summary data-fridge-door-label>Open fridge door</summary>
                                     <p class="recipe-filter-help">Select an ingredient to remove it. Ingredients with multiple food values appear in each matching group.</p>

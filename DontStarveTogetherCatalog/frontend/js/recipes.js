@@ -294,7 +294,11 @@ function trimFoodImage(image) {
 function addFoodImage(container, item) {
     const imageName = typeof item.image === "string" ? item.image.trim() : "";
     const missingName = typeof item.name === "string" && item.name.trim() ? item.name : "image";
-    if (!imageName) {
+    const fallbackNames = isFoodIngredient(item)
+        ? [item._id, typeof item.name === "string" ? item.name.trim().replace(/\s+/g, "_") : ""]
+            .filter(value => typeof value === "string" && /^[a-z0-9_-]{1,200}$/i.test(value))
+        : [];
+    if (!imageName && !fallbackNames.length) {
         const message = document.createElement("span");
         message.className = "food-image-missing";
         message.textContent = `Missing ${missingName}`;
@@ -302,7 +306,7 @@ function addFoodImage(container, item) {
         return;
     }
 
-    const folder = item.catalogCategory === "Ingredient" || item.type === "ingredient" ? "ingredients" : "recipes";
+    const folder = isFoodIngredient(item) ? "ingredients" : "recipes";
     const isFilename = !imageName.includes("/") && !imageName.includes("\\") && !/^https?:/i.test(imageName);
     const alternate = isFilename ? imageName.replace(/\.(png|webp)$/i, (_, extension) =>
         extension.toLowerCase() === "png" ? ".webp" : ".png") : imageName;
@@ -310,9 +314,15 @@ function addFoodImage(container, item) {
     const imagePath = isFilename ? `/images/food/${folder}/${encodeURIComponent(imageName)}` :
         /^(images|uploads)\//.test(normalizedPath) ? `/${normalizedPath}` : normalizedPath;
     const alternatePath = `/images/food/${folder}/${encodeURIComponent(alternate)}`;
+    const sources = [];
+    if (imageName) sources.push(imagePath);
+    if (imageName && isFilename && alternate !== imageName) sources.push(alternatePath);
+    for (const name of new Set(fallbackNames)) {
+        sources.push(`/api/ingredient-image/${encodeURIComponent(name)}`);
+    }
     const image = document.createElement("img");
     image.alt = "";
-    let triedAlternate = false;
+    let sourceIndex = 0;
     let inspected = false;
     image.addEventListener("load", () => {
         if (inspected) return;
@@ -324,9 +334,8 @@ function addFoodImage(container, item) {
         }
     });
     image.addEventListener("error", () => {
-        if (!triedAlternate && alternate !== imageName) {
-            triedAlternate = true;
-            image.src = alternatePath;
+        if (++sourceIndex < sources.length) {
+            image.src = sources[sourceIndex];
             return;
         }
         image.replaceWith(Object.assign(document.createElement("span"), {
@@ -335,7 +344,7 @@ function addFoodImage(container, item) {
         }));
     });
     container.appendChild(image);
-    image.src = imagePath;
+    image.src = sources[0];
 }
 
 function createFoodCard(item, foods = []) {

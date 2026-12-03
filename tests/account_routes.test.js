@@ -105,6 +105,11 @@ test("account routes require sessions and persist favorites through sign-in", as
     assert.deepEqual(imageMap.bunnyman, {
         group: "Creatures", url: "/images/creatures/cave/bunnyman.png"
     });
+    const ingredientImage = await fetch(base + "/api/ingredient-image/cooked_frog_legs");
+    assert.equal(ingredientImage.status, 200);
+    assert.match(ingredientImage.headers.get("content-type"), /^image\/webp/);
+    assert.equal((await fetch(base + "/api/ingredient-image/not_an_ingredient")).status, 404);
+    assert.equal((await fetch(base + "/api/ingredient-image/---")).status, 400);
 
     const anonymous = await post("/api/favorites", { category: "Lore", id: "2", name: "Story" });
     assert.equal(anonymous.status, 401);
