@@ -1,6 +1,7 @@
 const profileStatus = document.querySelector("[data-profile-status]");
 const accountForms = document.querySelector("[data-account-forms]");
 const profile = document.querySelector("[data-profile]");
+const profileAdmin = document.querySelector("[data-profile-admin]");
 const favoritesList = document.querySelector("[data-favorites-list]");
 
 async function accountRequest(url, method, data) {
@@ -31,6 +32,9 @@ async function showProfile() {
             return;
         }
         document.querySelector("[data-profile-name]").textContent = `Welcome, ${user.username}`;
+        profileAdmin.textContent = user.isAdmin
+            ? "Account type: Catalog administrator"
+            : "Account type: Standard user";
         const favoritesResponse = await fetch("/api/favorites");
         if (!favoritesResponse.ok) {
             throw new Error("Unable to load your favorites.");
