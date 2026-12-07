@@ -3,9 +3,10 @@ let accountRequestVersion = 0;
 
 async function updateHeaderAccount() {
     const accountLink = headerMount && headerMount.querySelector("[data-account-link]");
-    if (!accountLink) {
+    if (!headerMount) {
         return;
     }
+    const addItemLink = headerMount.querySelector("[data-admin-only]");
 
     const requestVersion = ++accountRequestVersion;
     try {
@@ -15,12 +16,22 @@ async function updateHeaderAccount() {
         }
         const { user } = await response.json();
         if (requestVersion === accountRequestVersion) {
-            accountLink.textContent = user ? `Signed in as ${user.username}` : "Sign up / Log in";
+            if (accountLink) {
+                accountLink.textContent = user ? `Signed in as ${user.username}` : "Sign up / Log in";
+            }
+            if (addItemLink) {
+                addItemLink.hidden = !user || !user.isAdmin;
+            }
         }
     } catch (error) {
         if (requestVersion === accountRequestVersion) {
             console.error("Failed to load account status:", error);
-            accountLink.textContent = "Account unavailable";
+            if (accountLink) {
+                accountLink.textContent = "Account unavailable";
+            }
+            if (addItemLink) {
+                addItemLink.hidden = true;
+            }
         }
     }
 }

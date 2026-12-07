@@ -27,6 +27,10 @@ test("account routes require sessions and persist favorites through sign-in", as
                 (user.username === identifier || user.email === identifier) && user.password === password
             ) || null;
         }
+        async grantAdmin(userId) {
+            const account = accounts.get(userId);
+            account.isAdmin = true;
+        }
         async createSession(userId) {
             const token = (++sequence).toString(16).padStart(64, "0");
             sessions.set(token, userId);
@@ -54,6 +58,7 @@ test("account routes require sessions and persist favorites through sign-in", as
 
     let updatedEntry;
     let deletedEntry;
+    let createdEntry;
     const userServicePath = require.resolve("../DontStarveTogetherCatalog/backend/user_service");
     const appServicePath = require.resolve("../DontStarveTogetherCatalog/backend/app_service");
     const routerPath = require.resolve("../DontStarveTogetherCatalog/backend/routes/index");
@@ -62,6 +67,7 @@ test("account routes require sessions and persist favorites through sign-in", as
         id: appServicePath, filename: appServicePath, loaded: true,
         exports: class {
             async getForms(category) { return [{ name: "Carrot", catalogCategory: category }]; }
+            async addForm(entry) { createdEntry = entry; }
             async updateForm(category, id, fields) {
                 updatedEntry = { category, id, fields };
                 return true;
@@ -159,6 +165,55 @@ test("account routes require sessions and persist favorites through sign-in", as
     });
     assert.equal(incorrectCodeRegistration.status, 201);
     assert.equal((await incorrectCodeRegistration.json()).user.isAdmin, false);
+
+    const deniedCreate = await fetch(`${base}/create-form`, {
+        method: "POST",
+        headers: { Cookie: cookie, "X-Requested-With": "XMLHttpRequest" },
+        body: new FormData()
+    });
+    assert.equal(deniedCreate.status, 403);
+    const createForm = new FormData();
+    createForm.set("name", "Lantern");
+    createForm.set("category", "Item");
+    createForm.set("durability", "10");
+    createForm.set("description", "A portable light source.");
+    createForm.set("details", '{"damage": 34}');
+    const createResponse = await fetch(`${base}/create-form`, {
+        method: "POST",
+        headers: { Cookie: adminCookie, "X-Requested-With": "XMLHttpRequest" },
+        body: createForm
+    });
+    assert.equal(createResponse.status, 201);
+    assert.deepEqual(createdEntry, {
+        name: "Lantern",
+        category: "Item",
+        durability: 10,
+        description: "A portable light source.",
+        damage: 34
+    });
+    const invalidCreateForm = new FormData();
+    invalidCreateForm.set("name", "Lantern");
+    invalidCreateForm.set("category", "Item");
+    invalidCreateForm.set("durability", "10");
+    invalidCreateForm.set("details", "not-json");
+    const invalidCreate = await fetch(`${base}/create-form`, {
+        method: "POST",
+        headers: { Cookie: adminCookie, "X-Requested-With": "XMLHttpRequest" },
+        body: invalidCreateForm
+    });
+    assert.equal(invalidCreate.status, 400);
+
+    const promotedLogin = await post("/api/auth/login", {
+        identifier: "regularuser",
+        password,
+        admin_code: "test-admin-code"
+    });
+    assert.equal(promotedLogin.status, 200);
+    assert.equal((await promotedLogin.json()).user.isAdmin, true);
+    const promotedCookie = promotedLogin.headers.get("set-cookie").split(";")[0];
+    assert.equal((await (await fetch(`${base}/api/auth/me`, {
+        headers: { Cookie: promotedCookie }
+    })).json()).user.isAdmin, true);
 
     const edit = await fetch(`${base}/api/forms/Item/${catalogId}`, {
         method: "PUT",

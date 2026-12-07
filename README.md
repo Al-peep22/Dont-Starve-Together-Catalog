@@ -22,7 +22,9 @@ Configure the service with:
 - **Start command:** `npm start`
 - **Environment variable:** `MONGO_URI` set to the connection string for your MongoDB database
 - **Database name:** `MONGO_DATABASE=dst_catalog` (the current default)
-- **Optional environment variable:** `ADMIN_TOKEN` set to a long, unique secret. Visitors who enter this code when creating an account can edit and delete catalog entries from their detail pages. The same token enables the existing Basic-auth-protected `/add` form. Without it, account-based catalog editing and the `/add` form are disabled.
+- **Optional environment variable:** `ADMIN_TOKEN` set to a long, unique secret. Visitors who enter this code when creating an account or signing in can edit and delete catalog entries from their detail pages and use the `/add` form. Signing in with the code grants editor access to that account. Without it, account-based catalog editing and the `/add` form are disabled.
+
+The Add Item form supports the catalog categories, optional descriptions and images, and optional additional fields entered as a JSON object.
 
 Leave Render's Root Directory blank so it uses the repository root. The database must allow connections from the hosting service. The app serves its frontend files and API from the same host. Uploaded images are saved under `DontStarveTogetherCatalog/frontend/uploads`; on hosts with ephemeral filesystems, those uploads may not persist across restarts or redeploys.
 

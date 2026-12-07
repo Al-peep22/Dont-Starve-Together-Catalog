@@ -77,6 +77,8 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
     assert.equal((await service.authenticate("first", password)).username, "first");
     assert.equal(await service.authenticate("first", "wrong password"), null);
     assert.equal(await service.authenticate("missing", password), null);
+    await service.grantAdmin(first._id);
+    assert.equal(accounts[0].isAdmin, true);
 
     const token = await service.createSession(first._id);
     assert.notEqual(sessions[0].tokenHash, token);

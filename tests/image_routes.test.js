@@ -36,6 +36,8 @@ test("frame images are served when only the capitalized image directory contains
         await new Promise(resolve => server.once("listening", resolve));
     }
     const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(`${base}/add`)).status, 401);
+    assert.equal((await fetch(`${base}/pages/add_form.html`)).status, 401);
     const frame = await fetch(`${base}/images/character/frame_wilson.png`);
     assert.equal(frame.status, 200);
     assert.match(frame.headers.get("content-type"), /^image\/png/);

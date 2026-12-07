@@ -83,6 +83,18 @@ class UserService {
         });
     }
 
+    async grantAdmin(userId) {
+        const result = await this.#withDatabase(database =>
+            database.collection("catalog_accounts").updateOne(
+                { _id: userId },
+                { $set: { isAdmin: true } }
+            )
+        );
+        if (!result.matchedCount) {
+            throw new Error("Account no longer exists.");
+        }
+    }
+
     async createSession(userId) {
         const token = crypto.randomBytes(32).toString("hex");
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");

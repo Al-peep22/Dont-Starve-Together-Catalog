@@ -9,12 +9,13 @@
 <body>
     <div data-site-header data-page-title="Add item"></div>
     <main>
-        <h1>Create New Product</h1>
-        <form method="POST" action="/create-form" enctype="multipart/form-data">
+        <h1>Add a Catalog Entry</h1>
+        <p data-create-status role="status" aria-live="polite"></p>
+        <form data-create-form method="POST" action="/create-form" enctype="multipart/form-data">
             <div class="form-group">
-                <label for="name">Form Name</label>
+                <label for="name">Name</label>
                 <input id="name" class="form-control" type="text" name="name"
-                       placeholder="Meatballs" required />
+                       placeholder="Meatballs" maxlength="120" required />
             </div>
 
             <div class="form-group">
@@ -36,14 +37,14 @@
                 <label for="sanity">Sanity Amount</label>
                 <input id="sanity" class="form-control" name="sanity" type="number"
                        step="any" placeholder="e.g., 0" required disabled />
-                <label for="health">Health Amount</label>
-                <input id="health" class="form-control" name="health" type="number"
+                <label for="recipe-health">Health Amount</label>
+                <input id="recipe-health" class="form-control" name="health" type="number"
                        step="any" placeholder="e.g., 0" required disabled />
             </div>
 
             <div class="form-group category-fields" data-category="Boss,Character,Creature" style="display: none;">
-                <label for="health">Health</label>
-                <input id="health" class="form-control" name="health" type="number"
+                <label for="entry-health">Health</label>
+                <input id="entry-health" class="form-control" name="health" type="number"
                        step="any" placeholder="e.g., 150" required disabled />
             </div>
 
@@ -54,9 +55,21 @@
             </div>
 
             <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" class="form-control" name="description"
+                          placeholder="Describe this catalog entry"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="details">Additional details (JSON, optional)</label>
+                <textarea id="details" class="form-control" name="details"
+                          placeholder='{"damage": 34, "uses": 10}'></textarea>
+            </div>
+
+            <div class="form-group">
                 <label for="image">Image</label>
                 <input id="image" class="form-control" type="file" name="image"
-                       accept="image/*" required />
+                       accept="image/jpeg,image/png,image/gif,image/webp" />
             </div>
 
             <div class="form-group">
@@ -69,6 +82,8 @@
     <script>
         const categorySelect = document.getElementById("category");
         const categoryBlocks = document.querySelectorAll(".category-fields");
+        const form = document.querySelector("[data-create-form]");
+        const status = document.querySelector("[data-create-status]");
 
         function updateFormFields() {
             const selectedCategory = categorySelect.value;
@@ -93,6 +108,33 @@
         }
 
         categorySelect.addEventListener("change", updateFormFields);
+
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            const submitButton = form.querySelector('[type="submit"]');
+            submitButton.disabled = true;
+            status.textContent = "";
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                    body: new FormData(form)
+                });
+                if (!response.ok) {
+                    const message = await response.text();
+                    throw new Error(message || "Unable to add this catalog entry.");
+                }
+                const result = await response.json();
+                status.textContent = `${result.name} was added to the catalog.`;
+                form.reset();
+                updateFormFields();
+            } catch (error) {
+                console.error("Failed to add catalog entry:", error);
+                status.textContent = error.message;
+            } finally {
+                submitButton.disabled = false;
+            }
+        });
     </script>
 </body>
 </html>

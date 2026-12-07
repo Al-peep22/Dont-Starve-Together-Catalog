@@ -8,9 +8,11 @@ const { rateLimit } = require("express-rate-limit");
 const router = express.Router();
 const AppService = require("../app_service");
 const UserService = require("../user_service");
+const { createAuthMiddleware } = require("../middleware/auth");
 
 const service = new AppService();
 const userService = new UserService();
+const { loadOptionalUser, requireCatalogAdmin } = createAuthMiddleware(userService);
 const validCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe", "Ingredient", "World", "Event"]);
 const formCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe"]);
 // Match the detail URL mapping in frontend/js/catalog.js when changing routes.
@@ -61,14 +63,6 @@ function ensureUserIndexes() {
     return indexesPromise;
 }
 
-function getCookie(req, name) {
-    const cookieHeader = req.get("cookie") || "";
-    const entry = cookieHeader.split(";").map(cookie => cookie.trim())
-        .find(cookie => cookie.startsWith(`${name}=`));
-    const token = entry ? entry.slice(name.length + 1) : null;
-    return token && /^[a-f0-9]{64}$/.test(token) ? token : null;
-}
-
 function setSessionCookie(req, res, token) {
     res.cookie("catalog_session", token, {
         httpOnly: true,
@@ -77,18 +71,6 @@ function setSessionCookie(req, res, token) {
         path: "/",
         maxAge: 30 * 24 * 60 * 60 * 1000
     });
-}
-
-async function loadOptionalUser(req, res, next) {
-    try {
-        req.catalogSessionToken = getCookie(req, "catalog_session");
-        req.catalogUser = req.catalogSessionToken
-            ? await userService.getSession(req.catalogSessionToken)
-            : null;
-        next();
-    } catch (error) {
-        next(error);
-    }
 }
 
 const accountRateLimit = rateLimit({
@@ -123,16 +105,6 @@ router.use("/api/fridge", requireSameOriginJson);
 function requireUser(req, res, next) {
     if (!req.catalogUser) {
         return res.status(401).json({ error: "Sign in to manage your account." });
-    }
-    next();
-}
-
-function requireCatalogAdmin(req, res, next) {
-    if (!req.catalogUser) {
-        return res.status(401).json({ error: "Sign in with a catalog editor account." });
-    }
-    if (!req.catalogUser.isAdmin) {
-        return res.status(403).json({ error: "A catalog editor account is required." });
     }
     next();
 }
@@ -222,6 +194,10 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
         const user = await userService.authenticate(identifier, password);
         if (!user) {
             return res.status(401).json({ error: "The username/email or password is incorrect." });
+        }
+        if (isValidAdminCode(body.admin_code) && !user.isAdmin) {
+            await userService.grantAdmin(user._id);
+            user.isAdmin = true;
         }
         const token = await userService.createSession(user._id);
         setSessionCookie(req, res, token);
@@ -414,7 +390,7 @@ router.delete("/api/forms/:category/:id", loadOptionalUser, requireCatalogAdmin,
     }
 });
 
-router.post("/create-form", upload.single("image"), async (req, res) => {
+router.post("/create-form", loadOptionalUser, requireCatalogAdmin, upload.single("image"), async (req, res) => {
     try {
         const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
         const category = req.body.category;
@@ -422,23 +398,55 @@ router.post("/create-form", upload.single("image"), async (req, res) => {
             return res.status(400).send("A name and valid category are required.");
         }
 
-        const newForm = {
-            name,
-            category,
-            image: req.file ? `uploads/${req.file.filename}` : null
-        };
+        const newForm = { name, category };
+        const numericFields = {
+            Recipe: ["hunger", "sanity", "health"],
+            Boss: ["health"],
+            Character: ["health"],
+            Creature: ["health"],
+            Item: ["durability"]
+        }[category];
+        for (const field of numericFields) {
+            const value = req.body[field];
+            if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) {
+                return res.status(400).send(`${field} must be a number.`);
+            }
+            newForm[field] = Number(value);
+        }
 
-        for (const field of ["hunger", "sanity", "health", "durability"]) {
-            if (req.body[field] !== undefined && req.body[field] !== "") {
-                const value = Number(req.body[field]);
-                if (!Number.isFinite(value)) {
-                    return res.status(400).send(`${field} must be a number.`);
+        if (typeof req.body.description === "string" && req.body.description.trim()) {
+            newForm.description = req.body.description.trim();
+        }
+        if (typeof req.body.details === "string" && req.body.details.trim()) {
+            let details;
+            try {
+                details = JSON.parse(req.body.details);
+            } catch {
+                return res.status(400).send("Additional details must be valid JSON.");
+            }
+            if (!details || typeof details !== "object" || Array.isArray(details)) {
+                return res.status(400).send("Additional details must be a JSON object.");
+            }
+            for (const [key, value] of Object.entries(details)) {
+                if (
+                    !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) ||
+                    ["_id", "category", "catalogCategory", "name", "image"].includes(key) ||
+                    Object.hasOwn(newForm, key)
+                ) {
+                    return res.status(400).send("Additional details contain an invalid or duplicate field name.");
                 }
-                newForm[field] = value;
+                newForm[key] = value;
             }
         }
 
+        if (req.file) {
+            newForm.image = `uploads/${req.file.filename}`;
+        }
+
         await service.addForm(newForm);
+        if (req.get("X-Requested-With") === "XMLHttpRequest") {
+            return res.status(201).json({ success: true, name });
+        }
         res.redirect("/");
     } catch (err) {
         console.error("Error saving form:", err);
