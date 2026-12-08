@@ -59,3 +59,75 @@ test("profile identifies catalog administrators and standard users", async () =>
         "Account type: Standard user"
     );
 });
+
+test("sign-in submits the catalog editor code with the account credentials", async () => {
+    let submittedBody;
+    let signedInUser = null;
+    const loginForm = {
+        values: {
+            identifier: "player",
+            password: "a long test password",
+            admin_code: "editor-secret"
+        },
+        addEventListener(eventName, handler) {
+            if (eventName === "submit") this.submit = handler;
+        },
+        querySelector() { return { disabled: false }; },
+        reset() {}
+    };
+    const otherForm = {
+        addEventListener() {},
+        querySelector() { return { disabled: false }; }
+    };
+    const elements = {
+        "[data-profile-status]": { textContent: "" },
+        "[data-account-forms]": { hidden: false },
+        "[data-profile]": { hidden: true },
+        "[data-profile-admin]": { textContent: "" },
+        "[data-favorites-list]": { replaceChildren() {}, append() {} },
+        "[data-profile-name]": { textContent: "" },
+        "[data-login-form]": loginForm,
+        "[data-register-form]": otherForm,
+        "[data-logout]": { addEventListener() {} }
+    };
+    class FormDataMock {
+        constructor(form) {
+            this.values = Object.entries(form.values);
+        }
+        [Symbol.iterator]() {
+            return this.values[Symbol.iterator]();
+        }
+    }
+
+    vm.runInNewContext(script, {
+        document: {
+            querySelector: selector => elements[selector],
+            dispatchEvent() {},
+            createElement: () => ({ append() {} })
+        },
+        fetch: async (url, options = {}) => {
+            if (url === "/api/auth/login") {
+                submittedBody = JSON.parse(options.body);
+                signedInUser = { username: "player", isAdmin: true };
+                return { ok: true, status: 200, json: async () => ({ user: signedInUser }) };
+            }
+            if (url === "/api/auth/me") {
+                return { ok: true, json: async () => ({ user: signedInUser }) };
+            }
+            return { ok: true, json: async () => [] };
+        },
+        window: { location: { origin: "http://localhost" } },
+        URL,
+        FormData: FormDataMock,
+        Event,
+        console
+    });
+
+    await new Promise(resolve => setImmediate(resolve));
+    await loginForm.submit({ preventDefault() {} });
+    assert.deepEqual(submittedBody, {
+        identifier: "player",
+        password: "a long test password",
+        admin_code: "editor-secret"
+    });
+});
