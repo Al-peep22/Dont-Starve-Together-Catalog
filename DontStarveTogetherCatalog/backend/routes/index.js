@@ -195,6 +195,9 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
         if (!user) {
             return res.status(401).json({ error: "The username/email or password is incorrect." });
         }
+        if (typeof body.admin_code === "string" && body.admin_code && !isValidAdminCode(body.admin_code)) {
+            return res.status(403).json({ error: "The catalog editor code is incorrect." });
+        }
         if (isValidAdminCode(body.admin_code) && !user.isAdmin) {
             await userService.grantAdmin(user._id);
             user.isAdmin = true;

@@ -166,6 +166,16 @@ test("account routes require sessions and persist favorites through sign-in", as
     assert.equal(incorrectCodeRegistration.status, 201);
     assert.equal((await incorrectCodeRegistration.json()).user.isAdmin, false);
 
+    const incorrectCodeLogin = await post("/api/auth/login", {
+        identifier: "regularuser",
+        password,
+        admin_code: "incorrect-code"
+    });
+    assert.equal(incorrectCodeLogin.status, 403);
+    assert.deepEqual(await incorrectCodeLogin.json(), {
+        error: "The catalog editor code is incorrect."
+    });
+
     const deniedCreate = await fetch(`${base}/create-form`, {
         method: "POST",
         headers: { Cookie: cookie, "X-Requested-With": "XMLHttpRequest" },
