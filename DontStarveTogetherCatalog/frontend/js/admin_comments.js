@@ -39,10 +39,16 @@ function renderPending() {
             }));
         }
 
-        actions.append(
-            makeButton("Approve", () => review(comment, "approve")),
-            makeButton("Decline", () => review(comment, "decline"))
-        );
+        if (!comment.isCurrentUser) {
+            actions.append(
+                makeButton("Approve", () => review(comment, "approve")),
+                makeButton("Decline", () => review(comment, "decline"))
+            );
+        } else {
+            const notice = document.createElement("p");
+            notice.textContent = "Another admin must review your comment.";
+            actions.append(notice);
+        }
         if (!comment.isAdmin) {
             actions.append(makeButton(comment.restricted ? "Remove restriction" : "Restrict user", async () => {
                 const restricted = !comment.restricted;

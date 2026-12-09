@@ -77,10 +77,10 @@ class CommentService {
         });
     }
 
-    // Only pending comments can be reviewed, so a comment is never reviewed twice.
+    // Review only pending comments written by someone other than the reviewer.
     async review(id, status, reviewerId) {
         return this.#withCollection(collection => collection.findOneAndUpdate(
-            { _id: new ObjectId(id), status: "pending" },
+            { _id: new ObjectId(id), status: "pending", userId: { $ne: new ObjectId(reviewerId) } },
             { $set: { status, reviewedAt: new Date(), reviewedBy: reviewerId } },
             { returnDocument: "after" }
         ));

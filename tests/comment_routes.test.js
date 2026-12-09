@@ -80,8 +80,8 @@ test("comments wait for admin approval, flag declined authors, and respect restr
             const parent = comments.find(comment => comment._id === comments.find(c => c._id === id).parentId);
             return parent ? [parent] : [];
         }
-        async review(id, status) {
-            const comment = comments.find(c => c._id === id && c.status === "pending");
+        async review(id, status, reviewerId) {
+            const comment = comments.find(c => c._id === id && c.status === "pending" && String(c.userId) !== String(reviewerId));
             if (comment) comment.status = status;
             return comment || null;
         }
@@ -158,8 +158,19 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     assert.deepEqual((await (await send("GET", "/api/comments?category=Item&id=abc")).json()).map(c => c.text), ["Nice axe"]);
     const adminPending = await (await send("GET", "/api/admin/comments/pending", admin)).json();
     assert.equal(adminPending[0].isAdmin, true);
-    assert.equal((await send("POST", `/api/admin/comments/${adminCommentResult.comment.id}/approve`, admin)).status, 200);
+    assert.equal(adminPending[0].isCurrentUser, true);
+    assert.equal((await send("POST", `/api/admin/comments/${adminCommentResult.comment.id}/approve`, admin)).status, 403);
+    assert.equal((await send("POST", `/api/admin/comments/${adminCommentResult.comment.id}/decline`, admin)).status, 403);
+    assert.equal(comments.find(comment => comment._id === adminCommentResult.comment.id).status, "pending");
+    assert.equal(accounts.get(adminId).flags, 0);
+    const otherAdmin = await register("reviewer", { admin_code: "test-admin-code" });
+    const otherPending = await (await send("GET", "/api/admin/comments/pending", otherAdmin)).json();
+    assert.equal(otherPending[0].isCurrentUser, false);
+    assert.equal((await send("POST", `/api/admin/comments/${adminCommentResult.comment.id}/approve`, otherAdmin)).status, 200);
     assert.deepEqual((await (await send("GET", "/api/comments?category=Item&id=abc")).json()).map(c => c.text), ["Nice axe", "Official"]);
+    const secondAdminComment = await (await send("POST", "/api/comments", admin, { ...entry, text: "Second" })).json();
+    assert.equal((await send("POST", `/api/admin/comments/${secondAdminComment.comment.id}/decline`, otherAdmin)).status, 200);
+    assert.equal(accounts.get(adminId).flags, 1);
 
     assert.equal((await send("GET", `/api/admin/users/${playerId}`, user)).status, 403);
     assert.equal((await send("GET", "/api/admin/users/not-an-id", admin)).status, 400);
@@ -180,13 +191,17 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     assert.equal((await send("PUT", flagsUrl(playerId), user)).status, 403);
     assert.equal((await send("PUT", flagsUrl("invalid"), admin)).status, 400);
     assert.equal((await send("PUT", flagsUrl(hex(999)), admin)).status, 404);
+    assert.equal((await send("PUT", flagsUrl(adminId.toUpperCase()), admin)).status, 403);
+    assert.equal(accounts.get(adminId).flags, 1);
+    assert.equal((await send("PUT", flagsUrl(adminId), otherAdmin)).status, 200);
+    assert.equal(accounts.get(adminId).flags, 0);
     assert.equal((await send("PUT", flagsUrl(playerId), admin)).status, 200);
     assert.equal(accounts.get(playerId).flags, 0);
     assert.equal(accounts.get(playerId).restricted, true);
     assert.deepEqual((await (await send("GET", `/api/admin/users/${playerId}/comments`, admin)).json()).map(c => c.status), ["approved", "declined"]);
 
     const admins = await (await send("GET", "/api/admin/users?level=admin", admin)).json();
-    assert.deepEqual(admins.users.map(entry => entry.username), ["moderator"]);
+    assert.deepEqual(admins.users.map(entry => entry.username), ["moderator", "reviewer"]);
     for (let i = 0; i < 55; i++) {
         const id = hex(1000 + i);
         accounts.set(id, { _id: id, username: `user${String(i).padStart(2, "0")}`, email: `${i}@example.test` });
@@ -195,9 +210,9 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     const secondPage = await (await send("GET", "/api/admin/users?page=2", admin)).json();
     assert.equal(firstPage.users.length, 50);
     assert.equal(firstPage.hasMore, true);
-    assert.equal(secondPage.users.length, 7);
+    assert.equal(secondPage.users.length, 8);
     assert.equal(secondPage.hasMore, false);
-    assert.equal(new Set([...firstPage.users, ...secondPage.users].map(u => u.id)).size, 57);
+    assert.equal(new Set([...firstPage.users, ...secondPage.users].map(u => u.id)).size, 58);
     const searched = await (await send("GET", "/api/admin/users?search=54%40example.test", admin)).json();
     assert.deepEqual(searched.users.map(u => u.username), ["user54"]);
     assert.equal((await send("GET", "/api/admin/users?page=0", admin)).status, 400);

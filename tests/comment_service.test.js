@@ -25,11 +25,13 @@ test("comment queries expose only approved comments and review only pending comm
     const service = new CommentService();
     await service.listApproved("Item", "abc");
     await service.listPending();
-    await service.review("000000000000000000000001", "approved", "reviewer");
+    const reviewer = "000000000000000000000002";
+    await service.review("000000000000000000000001", "approved", reviewer);
     assert.deepEqual(queries, [
         { category: "Item", entryId: "abc", status: "approved" },
         { status: "pending" }
     ]);
     assert.equal(reviewFilter.status, "pending");
+    assert.equal(String(reviewFilter.userId.$ne), reviewer);
     assert.equal(reviewUpdate.$set.status, "approved");
 });

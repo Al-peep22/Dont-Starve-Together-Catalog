@@ -679,7 +679,8 @@ router.get("/api/admin/comments/pending", loadOptionalUser, requireCatalogAdmin,
                 isReply: Boolean(comment.parentId),
                 flags: author?.flags || 0,
                 restricted: Boolean(author?.restricted),
-                isAdmin: Boolean(author?.isAdmin)
+                isAdmin: Boolean(author?.isAdmin),
+                isCurrentUser: String(comment.userId).toLowerCase() === String(req.catalogUser._id).toLowerCase()
             };
         })));
     } catch (error) {
@@ -704,6 +705,13 @@ for (const [action, status] of [["approve", "approved"], ["decline", "declined"]
             return res.status(400).json({ error: "A valid comment id is required." });
         }
         try {
+            const existing = await commentService.findById(req.params.id);
+            if (!existing || existing.status !== "pending") {
+                return res.status(404).json({ error: "That comment is not pending." });
+            }
+            if (String(existing.userId).toLowerCase() === String(req.catalogUser._id).toLowerCase()) {
+                return res.status(403).json({ error: "You cannot review your own comments." });
+            }
             const comment = await commentService.review(req.params.id, status, req.catalogUser._id);
             if (!comment) {
                 return res.status(404).json({ error: "That comment is not pending." });
@@ -782,6 +790,9 @@ router.get("/api/admin/users/:id/comments", loadOptionalUser, requireCatalogAdmi
 router.put("/api/admin/users/:id/flags", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
     if (!objectIdPattern.test(req.params.id)) {
         return res.status(400).json({ error: "A valid user id is required." });
+    }
+    if (req.params.id.toLowerCase() === String(req.catalogUser._id).toLowerCase()) {
+        return res.status(403).json({ error: "You cannot clear your own flags." });
     }
     try {
         if (!await userService.clearFlags(req.params.id)) {

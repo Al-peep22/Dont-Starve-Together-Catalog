@@ -101,7 +101,7 @@ function renderUser(user) {
         button.textContent = comments.hidden ? "View comments" : "Hide comments";
     }));
 
-    if (user.flags > 0) {
+    if (user.flags > 0 && !user.isCurrentUser) {
         actions.append(makeButton("Clear all flags", async () => {
             if (!window.confirm(`Clear all flags for ${user.username}? This does not remove any restriction.`)) return;
             await adminRequest(`/api/admin/users/${user.id}/flags`, "PUT", {});

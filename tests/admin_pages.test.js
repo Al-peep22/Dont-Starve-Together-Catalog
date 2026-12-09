@@ -133,7 +133,8 @@ test("pending review updates restrictions consistently and does not offer them f
     const pending = [
         { id: "1", userId: "player", username: "player", flags: 0, restricted: false },
         { id: "2", userId: "player", username: "player", flags: 0, restricted: false },
-        { id: "3", userId: "admin", username: "admin", flags: 0, restricted: false, isAdmin: true }
+        { id: "3", userId: "admin", username: "admin", flags: 0, restricted: false, isAdmin: true },
+        { id: "4", userId: "self", username: "self", flags: 0, restricted: false, isAdmin: true, isCurrentUser: true, isReply: true }
     ];
     vm.runInNewContext(script("admin_comments.js"), {
         document: { querySelector: () => list, createElement: element },
@@ -145,6 +146,10 @@ test("pending review updates restrictions consistently and does not offer them f
 
     await flush();
     assert.equal(list.children[2].children[3].children.length, 2);
+    const ownActions = list.children[3].children[3].children;
+    assert.equal(ownActions.some(action => action.textContent === "Approve" || action.textContent === "Decline"), false);
+    assert.equal(ownActions[0].textContent, "View more");
+    assert.match(ownActions[1].textContent, /Another admin/);
     const restrict = list.children[0].children[3].children[2];
     await restrict.action(restrict);
     assert.equal(list.children[0].children[3].children[2].textContent, "Remove restriction");
@@ -159,8 +164,8 @@ test("user management grants and removes admin access only on other accounts", a
         "[data-users-previous]": element(), "[data-users-next]": element(), "[data-users-page]": element()
     };
     const users = [
-        { id: "self", username: "self", email: "self@example.test", isAdmin: true, isCurrentUser: true },
-        { id: "other", username: "other", email: "other@example.test", isAdmin: true },
+        { id: "self", username: "self", email: "self@example.test", isAdmin: true, isCurrentUser: true, flags: 2 },
+        { id: "other", username: "other", email: "other@example.test", isAdmin: true, flags: 2 },
         { id: "player", username: "player", email: "player@example.test", isAdmin: false }
     ];
     const changes = [];
@@ -187,6 +192,8 @@ test("user management grants and removes admin access only on other accounts", a
     await flush();
     const buttons = index => list.children[index].children[1].children;
     assert.equal(buttons(0).some(button => button.textContent === "Remove admin"), false);
+    assert.equal(buttons(0).some(button => button.textContent === "Clear all flags"), false);
+    assert.equal(buttons(1).some(button => button.textContent === "Clear all flags"), true);
     assert.equal(buttons(1).at(-1).textContent, "Remove admin");
     assert.equal(buttons(2).at(-1).textContent, "Grant admin");
 
