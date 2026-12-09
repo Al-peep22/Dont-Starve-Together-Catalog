@@ -3,6 +3,10 @@
     src: url("/font/bigdonstarve.ttf") format("truetype");
 }
 
+html {
+    font-size: 17px;
+}
+
 /* Reset */
 * {
     margin: 0;
@@ -16,6 +20,13 @@ body {
     background-color: #171522;
     color: #ebe1d5;
     line-height: 1.6;
+}
+
+button,
+input,
+select,
+textarea {
+    font-size: inherit;
 }
 
 /* Navigation Bar */
@@ -187,6 +198,7 @@ main {
     display: grid;
     place-items: center;
     padding-block: clamp(24px, 6vw, 64px);
+    font-size: 1.1rem;
 }
 
 .home-intro {
@@ -217,7 +229,7 @@ main {
 
 .home-copy > p {
     color: #ebe1d5;
-    font-size: 1.1rem;
+    font-size: 1.2rem;
 }
 
 .lore-link {
@@ -247,6 +259,10 @@ main {
 .profile-page {
     max-width: 1000px;
     margin: 0 auto;
+}
+
+.profile-page {
+    font-size: 1.1rem;
 }
 
 .lore-page {
