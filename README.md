@@ -3,16 +3,70 @@
 ## Run on Render
 https://dont-starve-together-catalog.onrender.com/
 
-## OR Run locally
+## Prerequisites
 
-Requires Node.js 20 or newer and a MongoDB database. From the repository root:
+- Node.js 20 or newer and npm.
+- A running MongoDB server, local or hosted (such as MongoDB Atlas), reachable from the application. The database user needs read/write and index-creation permissions on the configured database.
+- For account recovery emails only, an authenticated SMTP service that supports TLS.
+
+## Install and run locally
+
+From the repository root, install the locked dependencies:
 
 ```powershell
 npm ci
+```
+
+Copy the example configuration (do not overwrite an existing configuration you want to keep):
+
+```powershell
+Copy-Item .env.example DontStarveTogetherCatalog\backend\.env
+```
+
+Edit `DontStarveTogetherCatalog/backend/.env`: set `MONGO_URI` to your MongoDB connection string and configure the optional settings below as needed. For a local MongoDB server on its default port, the URI can be `mongodb://127.0.0.1:27017`. Use the connection string supplied by your provider for a hosted database.
+
+Start the application from the repository root:
+
+```powershell
 npm start
 ```
 
-For local development, copy `.env.example` to `DontStarveTogetherCatalog/backend/.env` and set `MONGO_URI` and, if editor access is needed, `ADMIN_TOKEN` there. `MONGO_DATABASE` defaults to `dst_catalog`. Open `http://localhost:3000`. Restart the server after changing `.env` or environment variables. An existing process environment variable takes precedence over `.env`. The server uses the hosting provider's `PORT` value when deployed. Never commit `.env` or credentials.
+Open `http://localhost:3000` (or the configured port). The server must be able to connect to MongoDB when accessing catalog or account data; merely starting the server does not verify the connection. Stop it with Ctrl+C.
+
+## Environment variables
+
+The server loads `DontStarveTogetherCatalog/backend/.env`. Existing process environment variables take precedence; restart the server after changing configuration. Never commit `.env`, connection strings containing credentials, or other secrets.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `MONGO_URI` | Yes | MongoDB connection string. |
+| `MONGO_DATABASE` | No | Database name; defaults to `dst_catalog`. |
+| `PORT` | No | HTTP port; defaults to `3000`. Hosting providers may set this automatically. |
+| `ADMIN_TOKEN` | No | Secret catalog editor code for granting admin access. Without it, existing admins retain access, but the code cannot grant access. |
+| `APP_ORIGIN` | For recovery | Public site origin used in recovery links; HTTPS is required except for HTTP `localhost` or `127.0.0.1`. The example file uses `http://localhost:3000`. |
+| `SMTP_HOST` | For recovery | SMTP server hostname. |
+| `SMTP_PORT` | For recovery | SMTP server port; the example file uses `587`. Port 465 uses implicit TLS; other ports require STARTTLS. |
+| `SMTP_USER` | For recovery | SMTP authentication username. |
+| `SMTP_PASSWORD` | For recovery | SMTP authentication password or provider-issued credential. |
+| `SMTP_FROM` | For recovery | Sender address accepted by the SMTP provider. |
+| `RENDER` | No | Set by Render; when present, the app trusts its proxy and marks session cookies secure. Do not set it for ordinary local HTTP development. |
+
+## Database setup
+
+1. Start a local MongoDB server or provision a hosted MongoDB database and allow connections from the application host. Configure `MONGO_URI` and, if needed, `MONGO_DATABASE`.
+2. The app uses `dst_catalog` unless another database name is configured. MongoDB creates the database and collections when data is first written; no migration or seed command is provided in this repository. A fresh database therefore starts with an empty catalog.
+3. Catalog data is read from `bosses`, `characters`, `creatures`, `items`, `recipes`, `ingredients`, and `world` (worlds and events share `world`). Add supported entries through the admin Add Item form or import compatible existing data into the appropriate collections. Lore uses the separate `lore` collection described below.
+4. Accounts, sessions, and comments use `catalog_accounts`, `sessions`, and `comments`. Account and session indexes are created automatically when account registration, login, or recovery first needs them. For lore, create a unique index on `pageNumber` yourself; see the Lore pages section.
+
+## Run tests
+
+From the repository root, after `npm ci`:
+
+```powershell
+node --test
+```
+
+The tests use Node's built-in test runner and mock database and email services; they do not require a running MongoDB server or SMTP provider. Some tests start temporary local HTTP servers. To run a single test file, for example, use `node --test tests\comment_routes.test.js`.
 
 ## Deploy as a Node.js web service
 
@@ -67,13 +121,21 @@ The lore introduction is page 0. Add subsequent pages to the `lore` MongoDB coll
 
 Media must be a same-origin path or HTTPS URL. Videos must be directly playable video files, not video-platform page links. Host media somewhere persistent; MongoDB stores the URLs, not the files. The arrows skip unused page numbers. Enter a page number and press Enter or leave the field to open it; missing numbers open the closest available page (the lower page when equally close). Create a unique index on `pageNumber` in the `lore` collection to prevent duplicate pages.
 
+For example, after connecting with `mongosh` and selecting the configured database, run:
+
+```javascript
+db.lore.createIndex({ pageNumber: 1 }, { unique: true })
+```
+
+Existing duplicate page numbers must be resolved before MongoDB can create the index.
+
 ## Profiles and favorites
 
 Visitors can register or sign in from the account link beside the navigation menu, then favorite lore pages and individual catalog entries. The link shows the signed-in username and opens the profile. Accounts and sessions are stored in the `catalog_accounts` and `sessions` collections in the configured MongoDB database; the database user needs permission to create indexes and read and write these collections. Account passwords are stored as salted scrypt hashes. Session cookies are HTTP-only and secure when the app is accessed over HTTPS; Render's proxy is trusted when the `RENDER` environment variable is present.
 
 Favorites appear on the profile as image cards linking to their detail pages. Missing images are labeled; lore cards use the first image on the page when one is available.
 
-The basic account system does not currently provide email verification or password recovery. Login and registration rate limiting is per server instance, so deployments with multiple instances need a shared rate-limit store before relying on it for abuse protection.
+The basic account system does not currently provide email verification. Login, registration, and recovery rate limiting is per server instance, so deployments with multiple instances need a shared rate-limit store before relying on it for abuse protection.
 
 Admins can open **Add item**, **Manage users**, and **Review pending comments** from their profile. These pages and their administrative actions require an admin account, including when accessed directly by URL. The user page searches usernames and email addresses, pages through accounts, shows profiles and comments, and lets admins restrict or restore non-admin accounts. Admins can clear all flags for another account, but not their own; this does not remove restrictions or change comment statuses. Admins can grant or remove another account's admin access, but cannot remove their own. An account whose admin access was removed cannot regain it with the editor code; another admin must restore it. Existing comment restrictions remain in place when an account is promoted or demoted. Restricted non-admin accounts cannot post comments. All new comments, including admin comments and replies, remain hidden until an admin approves them. An admin's own comments must be approved or declined by another admin. Previously approved comments remain visible.
 
