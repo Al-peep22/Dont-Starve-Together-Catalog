@@ -7,7 +7,7 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     const accounts = new Map();
     const sessions = new Map();
     const comments = [];
-    let sequence = 0;
+    let sequence = 9;
     const hex = n => n.toString(16).padStart(24, "0");
 
     class FakeUserService {
@@ -16,6 +16,17 @@ test("comments wait for admin approval, flag declined authors, and respect restr
             const account = { ...user, _id: hex(++sequence), flags: 0, restricted: false };
             accounts.set(account._id, account);
             return account;
+        }
+        async authenticate(identifier, password) {
+            return [...accounts.values()].find(user =>
+                (user.username === identifier || user.email === identifier) && user.password === password
+            ) || null;
+        }
+        async grantAdmin(id) {
+            const account = accounts.get(String(id));
+            if (account.adminRevoked) return false;
+            account.isAdmin = true;
+            return true;
         }
         async createSession(userId) {
             const token = (++sequence).toString(16).padStart(64, "0");
@@ -30,6 +41,13 @@ test("comments wait for admin approval, flag declined authors, and respect restr
             const account = accounts.get(id);
             if (!account || account.isAdmin) return false;
             account.restricted = restricted;
+            return true;
+        }
+        async setAdmin(id, isAdmin) {
+            const account = accounts.get(id);
+            if (!account) return false;
+            account.isAdmin = isAdmin;
+            account.adminRevoked = !isAdmin;
             return true;
         }
         async listUsers({ search, level, offset }) {
@@ -167,4 +185,32 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     const searched = await (await send("GET", "/api/admin/users?search=54%40example.test", admin)).json();
     assert.deepEqual(searched.users.map(u => u.username), ["user54"]);
     assert.equal((await send("GET", "/api/admin/users?page=0", admin)).status, 400);
+
+    const adminUrl = id => `/api/admin/users/${id}/admin`;
+    assert.equal((await send("PUT", adminUrl(playerId), null, { isAdmin: true })).status, 401);
+    assert.equal((await send("PUT", adminUrl(playerId), user, { isAdmin: true })).status, 403);
+    assert.equal((await send("PUT", adminUrl("invalid"), admin, { isAdmin: true })).status, 400);
+    assert.equal((await send("PUT", adminUrl(playerId), admin, { isAdmin: "true" })).status, 400);
+    assert.equal((await send("PUT", adminUrl(hex(999)), admin, { isAdmin: true })).status, 404);
+    assert.equal((await send("PUT", adminUrl(adminId.toUpperCase()), admin, { isAdmin: false })).status, 403);
+    const listed = await (await send("GET", "/api/admin/users?search=moderator", admin)).json();
+    assert.equal(listed.users[0].isCurrentUser, true);
+
+    assert.equal((await send("PUT", adminUrl(playerId), admin, { isAdmin: true })).status, 200);
+    assert.equal((await (await send("GET", "/api/auth/me", user)).json()).user.isAdmin, true);
+    assert.equal(accounts.get(playerId).restricted, true);
+    assert.equal((await send("PUT", adminUrl(adminId), user, { isAdmin: false })).status, 200);
+    assert.equal((await send("GET", "/api/admin/users", admin)).status, 403);
+    assert.equal((await (await send("GET", "/api/auth/me", admin)).json()).user.isAdmin, false);
+    assert.equal((await send("POST", "/api/auth/login", null, {
+        identifier: "moderator", password: "a long test password", admin_code: "test-admin-code"
+    })).status, 403);
+    assert.equal((await send("POST", "/api/auth/login", null, {
+        identifier: "moderator", password: "a long test password"
+    })).status, 200);
+    assert.equal((await send("PUT", adminUrl(adminId), user, { isAdmin: true })).status, 200);
+    assert.equal((await send("GET", "/api/admin/users", admin)).status, 200);
+    assert.equal((await send("PUT", adminUrl(playerId), admin, { isAdmin: false })).status, 200);
+    assert.equal(accounts.get(playerId).restricted, true);
+    assert.equal((await send("POST", "/api/comments", user, { ...entry, text: "again" })).status, 403);
 });

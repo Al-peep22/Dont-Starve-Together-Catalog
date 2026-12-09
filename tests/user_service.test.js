@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MongoClient } = require("mongodb");
+const { MongoClient, ObjectId } = require("mongodb");
 
 process.env.MONGO_URI = "mongodb://127.0.0.1:27017";
 const UserService = require("../DontStarveTogetherCatalog/backend/user_service");
@@ -129,4 +129,34 @@ test("user search escapes input and fetches the requested page", async t => {
     assert.equal(offset, 50);
     assert.equal(limit, 51);
     assert.equal(projection.passwordHash, undefined);
+});
+
+test("admin access changes persist and revoked accounts cannot use the editor code", async t => {
+    const user = { _id: new ObjectId(), isAdmin: false, restricted: true };
+    const collection = {
+        async updateOne(query, update) {
+            if (!user._id.equals(query._id) || (query.adminRevoked && user.adminRevoked === true)) {
+                return { matchedCount: 0 };
+            }
+            Object.assign(user, update.$set);
+            return { matchedCount: 1 };
+        },
+        async findOne(query) { return user._id.equals(query._id) ? user : null; }
+    };
+    t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
+    t.mock.method(MongoClient.prototype, "db", () => ({ collection: () => collection }));
+    t.mock.method(MongoClient.prototype, "close", async () => {});
+
+    const service = new UserService();
+    assert.equal(await service.grantAdmin(user._id), true);
+    assert.equal(await service.setAdmin(String(user._id), false), true);
+    assert.equal(user.isAdmin, false);
+    assert.equal(user.adminRevoked, true);
+    assert.equal(await service.grantAdmin(user._id), false);
+    assert.equal(await service.setAdmin(String(user._id), true), true);
+    assert.equal(user.isAdmin, true);
+    assert.equal(user.adminRevoked, false);
+    assert.equal(user.restricted, true);
+    assert.equal(await service.setAdmin(String(new ObjectId()), true), false);
+    await assert.rejects(service.grantAdmin(new ObjectId()), /Account no longer exists/);
 });

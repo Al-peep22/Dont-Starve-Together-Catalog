@@ -86,15 +86,18 @@ class UserService {
     }
 
     async grantAdmin(userId) {
-        const result = await this.#withDatabase(database =>
-            database.collection("catalog_accounts").updateOne(
-                { _id: userId },
+        return this.#withDatabase(async database => {
+            const accounts = database.collection("catalog_accounts");
+            const result = await accounts.updateOne(
+                { _id: userId, adminRevoked: { $ne: true } },
                 { $set: { isAdmin: true } }
-            )
-        );
-        if (!result.matchedCount) {
-            throw new Error("Account no longer exists.");
-        }
+            );
+            if (result.matchedCount) return true;
+            if (!await accounts.findOne({ _id: userId }, { projection: { _id: 1 } })) {
+                throw new Error("Account no longer exists.");
+            }
+            return false;
+        });
     }
 
     async createSession(userId) {
@@ -179,6 +182,14 @@ class UserService {
         const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
             { _id: new ObjectId(userId), isAdmin: { $ne: true } },
             { $set: { restricted: Boolean(restricted) } }
+        ));
+        return result.matchedCount > 0;
+    }
+
+    async setAdmin(userId, isAdmin) {
+        const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { _id: new ObjectId(userId) },
+            { $set: { isAdmin, adminRevoked: !isAdmin } }
         ));
         return result.matchedCount > 0;
     }

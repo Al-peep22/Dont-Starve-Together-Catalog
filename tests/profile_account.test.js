@@ -73,6 +73,83 @@ test("profile identifies catalog administrators and standard users", async () =>
     );
 });
 
+test("favorites render linked cards with current catalog and lore images", async () => {
+    function element(tag = "") {
+        return {
+            tag, children: [], listeners: {}, hidden: false, textContent: "",
+            append(...items) { this.children.push(...items); },
+            appendChild(item) { this.append(item); },
+            replaceChildren(...items) { this.children = items; },
+            querySelector(selector) { return this.children.find(child => child.tag === selector) || null; },
+            addEventListener(name, callback) { this.listeners[name] = callback; },
+            setAttribute() {},
+            remove() {}
+        };
+    }
+    const list = element();
+    const status = element();
+    const form = element();
+    const elements = {
+        "[data-profile-status]": status,
+        "[data-account-forms]": element(),
+        "[data-profile]": element(),
+        "[data-profile-admin]": element(),
+        "[data-profile-admin-links]": element(),
+        "[data-favorites-list]": list,
+        "[data-profile-name]": element(),
+        "[data-login-form]": form,
+        "[data-register-form]": form,
+        "[data-logout]": element()
+    };
+    const favorites = [
+        { category: "Item", id: "axe", name: "Axe", url: "/pages/Items/individual_item.html?id=axe" },
+        { category: "Item", id: "deleted", name: "Old item", url: "/pages/Items/individual_item.html?id=deleted" },
+        { category: "Ingredient", id: "carrot", name: "Carrot", url: "/pages/Recipes/recipes.html?food=Ingredient&id=carrot" },
+        { category: "Lore", id: "2", name: "Story", url: "/pages/lore.html?page=2" },
+        { category: "Lore", id: "0", name: "Introduction", url: "/pages/lore.html?page=0" },
+        { category: "World", id: "world", name: "World", url: "/pages/World/individual_world.html?id=world" }
+    ];
+    const calls = [];
+    const errors = [];
+    const context = vm.createContext({
+        document: { querySelector: selector => elements[selector] || null, createElement: element },
+        window: { location: { origin: "http://localhost" } },
+        fetch: async url => {
+            calls.push(url);
+            if (url === "/api/auth/me") return { ok: true, json: async () => ({ user: { username: "player" } }) };
+            if (url === "/api/favorites") return { ok: true, json: async () => favorites };
+            if (url === "/api/forms?category=Item") return { ok: true, json: async () => [{ _id: "axe", image: "images/items/axe.png" }] };
+            if (url === "/api/forms?category=Ingredient") return { ok: true, json: async () => [{ _id: "carrot", name: "Carrot", image: "carrot.png" }] };
+            if (url === "/api/lore/2") return { ok: true, json: async () => ({ page: { media: [{ type: "image", url: "images/story.png" }] } }) };
+            return { ok: false, status: 500 };
+        },
+        URL, FormData, Event,
+        console: { error: (...args) => errors.push(args) }
+    });
+    const jsDirectory = path.join(htmlDirectory, "..", "js");
+    for (const name of ["recipes.js", "catalog.js", "profile.js"]) {
+        vm.runInContext(fs.readFileSync(path.join(jsDirectory, name), "utf8"), context);
+    }
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(list.children.length, favorites.length);
+    const cards = list.children.map(item => item.children[0]);
+    assert.equal(cards[0].href, "http://localhost/pages/Items/individual_item.html?id=axe");
+    assert.equal(cards[0].children[1].textContent, "Axe");
+    assert.equal(cards[0].children[0].querySelector("img").src, "/images/items/axe.png");
+    assert.equal(cards[1].children[0].children[0].textContent, "Image unavailable");
+    assert.equal(cards[2].href, "http://localhost/pages/Recipes/recipes.html?food=Ingredient&id=carrot");
+    assert.equal(cards[2].children[0].querySelector("img").src, "/images/food/ingredients/carrot.png");
+    assert.equal(cards[3].children[0].querySelector("img").src, "http://localhost/images/story.png");
+    assert.equal(cards[4].children[0].querySelector("img").src, "/images/backgrounds/background_desk.png");
+    assert.equal(cards[5].children[0].children[0].textContent, "Image unavailable");
+    assert.equal(calls.filter(url => url === "/api/forms?category=Item").length, 1);
+    assert.match(status.textContent, /Some favorite images could not be loaded/);
+    assert.equal(errors.length, 1);
+    cards[0].children[0].querySelector("img").listeners.error();
+    assert.equal(cards[0].children[0].children[0].hidden, false);
+});
+
 test("sign-in submits the catalog editor code with the account credentials", async () => {
     let submittedBody;
     let signedInUser = null;

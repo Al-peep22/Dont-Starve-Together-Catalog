@@ -30,6 +30,7 @@ test("account routes require sessions and persist favorites through sign-in", as
         async grantAdmin(userId) {
             const account = accounts.get(userId);
             account.isAdmin = true;
+            return true;
         }
         async createSession(userId) {
             const token = (++sequence).toString(16).padStart(64, "0");

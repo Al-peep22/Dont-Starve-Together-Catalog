@@ -220,7 +220,9 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
             return res.status(codeError.status).json({ error: codeError.error });
         }
         if (isValidAdminCode(body.admin_code) && !user.isAdmin) {
-            await userService.grantAdmin(user._id);
+            if (!await userService.grantAdmin(user._id)) {
+                return res.status(403).json({ error: "Admin access must be restored by another administrator." });
+            }
             user.isAdmin = true;
         }
         const token = await userService.createSession(user._id);
@@ -668,6 +670,7 @@ router.get("/api/admin/users", loadOptionalUser, requireCatalogAdmin, async (req
             username: user.username,
             email: user.email,
             isAdmin: Boolean(user.isAdmin),
+            isCurrentUser: String(user._id) === String(req.catalogUser._id),
             restricted: Boolean(user.restricted),
             flags: user.flags || 0,
             createdAt: user.createdAt
@@ -718,6 +721,23 @@ router.put("/api/admin/users/:id/restriction", loadOptionalUser, requireCatalogA
     try {
         if (!await userService.setRestricted(req.params.id, req.body.restricted)) {
             return res.status(404).json({ error: "That user was not found or cannot be restricted." });
+        }
+        res.json({ success: true });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put("/api/admin/users/:id/admin", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id) || typeof req.body?.isAdmin !== "boolean") {
+        return res.status(400).json({ error: "A valid user id and admin value are required." });
+    }
+    if (!req.body.isAdmin && req.params.id.toLowerCase() === String(req.catalogUser._id).toLowerCase()) {
+        return res.status(403).json({ error: "You cannot remove your own admin access." });
+    }
+    try {
+        if (!await userService.setAdmin(req.params.id, req.body.isAdmin)) {
+            return res.status(404).json({ error: "That user was not found." });
         }
         res.json({ success: true });
     } catch (error) {

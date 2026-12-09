@@ -4,6 +4,77 @@ const profile = document.querySelector("[data-profile]");
 const profileAdmin = document.querySelector("[data-profile-admin]");
 const profileAdminLinks = document.querySelector("[data-profile-admin-links]");
 const favoritesList = document.querySelector("[data-favorites-list]");
+let profileRequestVersion = 0;
+
+function showFavoriteImage(container, item) {
+    container.replaceChildren();
+    if (item.catalogCategory === "Recipe" || item.catalogCategory === "Ingredient") {
+        addFoodImage(container, item);
+        return;
+    }
+
+    const placeholder = document.createElement("span");
+    placeholder.textContent = "Image unavailable";
+    container.append(placeholder);
+    addImage(container, item, true);
+    const image = container.querySelector("img");
+    if (image) {
+        placeholder.hidden = true;
+        image.addEventListener("error", () => { placeholder.hidden = false; }, { once: true });
+    }
+}
+
+async function loadFavoriteImages(cards, requestVersion) {
+    const categories = [...new Set(cards.map(({ favorite }) => favorite.category).filter(category => category !== "Lore"))];
+    const requests = categories.map(async category => ({
+        category,
+        items: await getCategoryItems(category)
+    }));
+    const loreCards = cards.filter(({ favorite }) => favorite.category === "Lore" && favorite.id !== "0");
+    const loreRequests = loreCards.map(async ({ favorite }) => {
+        const response = await fetch(`/api/lore/${encodeURIComponent(favorite.id)}`);
+        if (!response.ok) throw new Error(`Lore request failed with status ${response.status}`);
+        return response.json();
+    });
+    const results = await Promise.allSettled([...requests, ...loreRequests]);
+    if (requestVersion !== profileRequestVersion) return;
+
+    let failed = false;
+    results.forEach((result, index) => {
+        if (result.status === "rejected") {
+            console.error("Failed to load favorite images:", result.reason);
+            failed = true;
+            return;
+        }
+        if (index < categories.length) {
+            const { category, items } = result.value;
+            for (const { favorite, image } of cards) {
+                if (favorite.category !== category) continue;
+                const item = items.find(entry => String(entry._id) === favorite.id);
+                if (item) showFavoriteImage(image, { ...item, catalogCategory: category });
+            }
+        } else {
+            const { image } = loreCards[index - categories.length];
+            for (const media of result.value.page?.media || []) {
+                if (media?.type !== "image" || typeof media.url !== "string") continue;
+                try {
+                    const url = new URL(media.url, window.location.origin);
+                    if (url.origin === window.location.origin || url.protocol === "https:") {
+                        showFavoriteImage(image, { image: url.href });
+                        break;
+                    }
+                    console.error("Lore media must use HTTPS or a same-origin URL.");
+                } catch (error) {
+                    console.error("Invalid lore media URL:", error);
+                }
+            }
+        }
+    });
+    if (failed) {
+        profileStatus.textContent = [profileStatus.textContent, "Some favorite images could not be loaded."]
+            .filter(Boolean).join(" ");
+    }
+}
 
 async function accountRequest(url, method, data) {
     const response = await fetch(url, {
@@ -19,6 +90,7 @@ async function accountRequest(url, method, data) {
 }
 
 async function showProfile() {
+    const requestVersion = ++profileRequestVersion;
     profileStatus.textContent = "Loading profile...";
     try {
         const response = await fetch("/api/auth/me");
@@ -26,6 +98,7 @@ async function showProfile() {
             throw new Error("Unable to load your profile.");
         }
         const { user } = await response.json();
+        if (requestVersion !== profileRequestVersion) return;
         accountForms.hidden = Boolean(user);
         profile.hidden = !user;
         if (!user) {
@@ -42,24 +115,44 @@ async function showProfile() {
             throw new Error("Unable to load your favorites.");
         }
         const favorites = await favoritesResponse.json();
+        if (requestVersion !== profileRequestVersion) return;
         favoritesList.replaceChildren();
+        const cards = [];
         for (const favorite of favorites) {
             const item = document.createElement("li");
             const link = document.createElement("a");
-            const url = new URL(favorite.url, window.location.origin);
+            let url;
+            try {
+                url = new URL(favorite.url, window.location.origin);
+            } catch (error) {
+                console.error("Invalid favorite URL:", favorite.url, error);
+                continue;
+            }
             if (url.origin !== window.location.origin) {
                 console.error("Invalid favorite URL:", favorite.url);
                 continue;
             }
+            link.className = "favorite-card";
             link.href = url.href;
-            link.textContent = `${favorite.name} (${favorite.category})`;
+            const image = document.createElement("span");
+            image.className = "favorite-card-image";
+            showFavoriteImage(image, favorite.category === "Lore" && favorite.id === "0"
+                ? { image: "/images/backgrounds/background_desk.png" }
+                : {});
+            const name = document.createElement("span");
+            name.textContent = favorite.name;
+            link.append(image, name);
             item.append(link);
             favoritesList.append(item);
+            cards.push({ favorite, image });
         }
-        profileStatus.textContent = favorites.length ? "" : "You have no favorites yet.";
+        profileStatus.textContent = favorites.length && cards.length !== favorites.length
+            ? "Some favorites have invalid links."
+            : favorites.length ? "" : "You have no favorites yet.";
+        await loadFavoriteImages(cards, requestVersion);
     } catch (error) {
         console.error("Failed to load profile:", error);
-        profileStatus.textContent = error.message;
+        if (requestVersion === profileRequestVersion) profileStatus.textContent = error.message;
     }
 }
 

@@ -42,7 +42,7 @@ function renderUser(user) {
     const card = document.createElement("li");
     card.className = "admin-card";
     const summary = document.createElement("p");
-    summary.append(userLabel(user.username, user.flags, user.restricted), ` \u2014 ${user.email} \u2014 ${accessLevel(user)}`);
+    summary.append(userLabel(user.username, user.flags, user.restricted), ` \u2014 ${user.email} \u2014 ${accessLevel(user)}${user.isCurrentUser ? " (you)" : ""}`);
     const comments = document.createElement("ul");
     comments.hidden = true;
     const profile = document.createElement("div");
@@ -104,6 +104,14 @@ function renderUser(user) {
     if (!user.isAdmin) {
         actions.append(makeButton(user.restricted ? "Remove restriction" : "Restrict user", async () => {
             await adminRequest(`/api/admin/users/${user.id}/restriction`, "PUT", { restricted: !user.restricted });
+            await loadUsers();
+        }));
+    }
+    if (!user.isCurrentUser) {
+        const label = user.isAdmin ? "Remove admin" : "Grant admin";
+        actions.append(makeButton(label, async () => {
+            if (!window.confirm(`${label} access for ${user.username}?`)) return;
+            await adminRequest(`/api/admin/users/${user.id}/admin`, "PUT", { isAdmin: !user.isAdmin });
             await loadUsers();
         }));
     }

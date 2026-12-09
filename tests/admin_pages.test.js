@@ -99,10 +99,64 @@ test("pending review updates restrictions consistently and does not offer them f
         makeButton: (text, action) => ({ textContent: text, action }),
         userLabel: () => element(), entryLink: () => element(), console
     });
+
     await flush();
     assert.equal(list.children[2].children[3].children.length, 2);
     const restrict = list.children[0].children[3].children[2];
     await restrict.action(restrict);
     assert.equal(list.children[0].children[3].children[2].textContent, "Remove restriction");
     assert.equal(list.children[1].children[3].children[2].textContent, "Remove restriction");
+});
+
+test("user management grants and removes admin access only on other accounts", async () => {
+    const list = element();
+    const filters = { ...element(), elements: { search: element(), level: element() } };
+    const nodes = {
+        "[data-user-list]": list, "[data-user-filters]": filters,
+        "[data-users-previous]": element(), "[data-users-next]": element(), "[data-users-page]": element()
+    };
+    const users = [
+        { id: "self", username: "self", email: "self@example.test", isAdmin: true, isCurrentUser: true },
+        { id: "other", username: "other", email: "other@example.test", isAdmin: true },
+        { id: "player", username: "player", email: "player@example.test", isAdmin: false }
+    ];
+    const changes = [];
+    let confirm = true;
+    class FormDataMock {
+        *[Symbol.iterator]() { yield ["search", ""]; yield ["level", "all"]; }
+    }
+    vm.runInNewContext(script("admin_users.js"), {
+        document: { querySelector: selector => nodes[selector], createElement: element },
+        adminStatus: element(),
+        adminRequest: async (url, method, data) => {
+            if (method === "PUT") {
+                changes.push({ url, data });
+                users.find(user => url.includes(`/${user.id}/`)).isAdmin = data.isAdmin;
+                return { success: true };
+            }
+            return { users, hasMore: false };
+        },
+        makeButton: (text, action) => ({ textContent: text, action }),
+        userLabel: name => name,
+        window: { confirm: () => confirm },
+        URLSearchParams, FormData: FormDataMock, setTimeout, clearTimeout, console
+    });
+    await flush();
+    const buttons = index => list.children[index].children[1].children;
+    assert.equal(buttons(0).some(button => button.textContent === "Remove admin"), false);
+    assert.equal(buttons(1).at(-1).textContent, "Remove admin");
+    assert.equal(buttons(2).at(-1).textContent, "Grant admin");
+
+    confirm = false;
+    await buttons(1).at(-1).action();
+    assert.equal(changes.length, 0);
+    confirm = true;
+    await buttons(1).at(-1).action();
+    assert.equal(changes[0].url, "/api/admin/users/other/admin");
+    assert.equal(changes[0].data.isAdmin, false);
+    assert.equal(buttons(1).at(-1).textContent, "Grant admin");
+    await buttons(2).at(-1).action();
+    assert.equal(changes[1].url, "/api/admin/users/player/admin");
+    assert.equal(changes[1].data.isAdmin, true);
+    assert.equal(buttons(2).at(-1).textContent, "Remove admin");
 });
