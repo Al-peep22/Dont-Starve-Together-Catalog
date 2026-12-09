@@ -3,20 +3,52 @@ const requestedPage = params.get("page") || "0";
 const status = document.querySelector("[data-lore-status]");
 const content = document.querySelector("[data-lore-content]");
 const pageInput = document.querySelector("#lore-page-number");
+const pageForm = document.querySelector("[data-page-form]");
 const previous = document.querySelector("[data-previous-page]");
 const next = document.querySelector("[data-next-page]");
+let navigating = false;
 
 function setPageButton(button, pageNumber) {
     button.disabled = pageNumber === null;
     button.dataset.page = pageNumber === null ? "" : String(pageNumber);
 }
 
-// The API returns the nearest stored page, so navigation can skip missing page numbers.
+function navigateToPage(number, replace = false) {
+    if (navigating) return;
+    navigating = true;
+    const url = `/pages/lore.html?page=${encodeURIComponent(number)}`;
+    if (replace) {
+        window.location.replace(url);
+    } else {
+        window.location.assign(url);
+    }
+}
+
 for (const button of [previous, next]) {
     button.addEventListener("click", () => {
-        window.location.assign(`/pages/lore.html?page=${encodeURIComponent(button.dataset.page)}`);
+        if (!button.disabled) navigateToPage(button.dataset.page);
     });
 }
+
+function submitPageNumber() {
+    const value = pageInput.value.trim();
+    if (!/^-?\d+$/.test(value)) {
+        status.textContent = "Enter a whole page number.";
+        return;
+    }
+    const number = Math.max(0, Math.min(Number(value), Number.MAX_SAFE_INTEGER));
+    if (String(number) !== requestedPage) {
+        navigateToPage(number);
+    } else {
+        pageInput.value = String(number);
+    }
+}
+
+pageForm.addEventListener("submit", event => {
+    event.preventDefault();
+    submitPageNumber();
+});
+pageInput.addEventListener("blur", submitPageNumber);
 
 function addMedia(media) {
     if (!media || !["image", "video"].includes(media.type) || typeof media.url !== "string") {
@@ -105,8 +137,17 @@ async function loadLore() {
     try {
         const response = await fetch(`/api/lore/${number}`);
         if (response.status === 404) {
-            status.textContent = "This lore page does not exist. Enter another page number.";
-            setPageButton(previous, 0);
+            const result = await response.json();
+            if (
+                !Number.isSafeInteger(result.previousPage) ||
+                result.previousPage < 0 || result.previousPage >= number ||
+                (result.nextPage !== null && (!Number.isSafeInteger(result.nextPage) || result.nextPage <= number))
+            ) {
+                throw new Error("Lore neighbors do not match the expected schema.");
+            }
+            const nearest = result.nextPage !== null && result.nextPage - number < number - result.previousPage
+                ? result.nextPage : result.previousPage;
+            navigateToPage(nearest, true);
             return;
         }
         if (!response.ok) {

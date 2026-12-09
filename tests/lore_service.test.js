@@ -51,6 +51,25 @@ test("lore pages navigate over gaps and return to the introduction", async t => 
     assert.equal((await service.getLorePage(3)).page, null);
 });
 
+test("missing lore page responses include their available neighbors", async t => {
+    t.mock.method(AppService.prototype, "getLorePage", async () => ({
+        page: null, previousPage: 2, nextPage: 5
+    }));
+    const express = require("express");
+    const app = express();
+    app.use(require("../DontStarveTogetherCatalog/backend/routes"));
+    const server = await new Promise(resolve => {
+        const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    t.after(() => new Promise(resolve => server.close(resolve)));
+
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/lore/3`);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), {
+        error: "That lore page was not found.", previousPage: 2, nextPage: 5
+    });
+});
+
 test("ingredient catalog entries are loaded from their own collection", async t => {
     t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
     t.mock.method(MongoClient.prototype, "db", () => ({

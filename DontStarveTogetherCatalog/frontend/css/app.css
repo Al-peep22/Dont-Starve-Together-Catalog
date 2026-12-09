@@ -329,6 +329,13 @@ main {
 
 .lore-pagination input {
     width: 5rem;
+    color: #171522;
+    background: #fff;
+}
+
+.lore-pagination button[type="submit"] {
+    color: #171522;
+    background: #ebe1d5;
 }
 
 .lore-pagination button[data-previous-page],

@@ -155,7 +155,11 @@ router.get("/api/lore/:pageNumber", async (req, res) => {
     try {
         const result = await service.getLorePage(pageNumber);
         if (pageNumber !== 0 && !result.page) {
-            return res.status(404).json({ error: "That lore page was not found." });
+            return res.status(404).json({
+                error: "That lore page was not found.",
+                previousPage: result.previousPage,
+                nextPage: result.nextPage
+            });
         }
         res.json(result);
     } catch (error) {

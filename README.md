@@ -59,7 +59,7 @@ The lore introduction is page 0. Add subsequent pages to the `lore` MongoDB coll
 }
 ```
 
-Media must be a same-origin path or HTTPS URL. Videos must be directly playable video files, not video-platform page links. Host media somewhere persistent; MongoDB stores the URLs, not the files. The arrows skip unused page numbers. Create a unique index on `pageNumber` in the `lore` collection to prevent duplicate pages.
+Media must be a same-origin path or HTTPS URL. Videos must be directly playable video files, not video-platform page links. Host media somewhere persistent; MongoDB stores the URLs, not the files. The arrows skip unused page numbers. Enter a page number and press Enter or leave the field to open it; missing numbers open the closest available page (the lower page when equally close). Create a unique index on `pageNumber` in the `lore` collection to prevent duplicate pages.
 
 ## Profiles and favorites
 
