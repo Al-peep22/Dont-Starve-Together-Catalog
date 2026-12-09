@@ -340,7 +340,7 @@ main {
     font-size: 0.875rem;
 }
 
-.nav-panel-links li[hidden] {
+.nav-panel-links [hidden] {
     display: none;
 }
 

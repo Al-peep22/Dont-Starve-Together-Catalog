@@ -70,6 +70,7 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
         password,
         isAdmin: true
     });
+
     assert.notEqual(accounts[0].passwordHash, password);
     assert.notEqual(accounts[0].passwordHash, accounts[1].passwordHash);
     assert.equal(first.isAdmin, false);
@@ -98,4 +99,34 @@ test("accounts authenticate and keep separate, removable favorites", async t => 
 
     await service.deleteSession(token);
     assert.equal(await service.getSession(token), null);
+});
+
+test("user search escapes input and fetches the requested page", async t => {
+    let query;
+    let projection;
+    let sort;
+    let offset;
+    let limit;
+    const cursor = {
+        sort(value) { sort = value; return this; },
+        skip(value) { offset = value; return this; },
+        limit(value) { limit = value; return this; },
+        async toArray() { return []; }
+    };
+    t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
+    t.mock.method(MongoClient.prototype, "db", () => ({
+        collection: () => ({
+            find(filter, options) { query = filter; projection = options.projection; return cursor; }
+        })
+    }));
+    t.mock.method(MongoClient.prototype, "close", async () => {});
+
+    await new UserService().listUsers({ search: "a.*", level: "restricted", offset: 50 });
+    assert.equal(query.$or[0].username.test("A.*"), true);
+    assert.equal(query.$or[0].username.test("anything"), false);
+    assert.equal(query.restricted, true);
+    assert.deepEqual(sort, { username: 1 });
+    assert.equal(offset, 50);
+    assert.equal(limit, 51);
+    assert.equal(projection.passwordHash, undefined);
 });

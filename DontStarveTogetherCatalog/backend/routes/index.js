@@ -579,7 +579,6 @@ router.post("/api/comments", loadOptionalUser, requireUser, commentRateLimit, as
                 return res.status(400).json({ error: "You can only reply to an approved comment on this entry." });
             }
         }
-        const isAdmin = Boolean(req.catalogUser.isAdmin);
         const comment = await commentService.create({
             category,
             entryId: id,
@@ -588,7 +587,7 @@ router.post("/api/comments", loadOptionalUser, requireUser, commentRateLimit, as
             username: req.catalogUser.username,
             text: text.trim(),
             parentId: parentId || null,
-            status: isAdmin ? "approved" : "pending"
+            status: "pending"
         });
         res.status(201).json({ comment: publicComment(comment), status: comment.status });
     } catch (error) {
@@ -612,7 +611,8 @@ router.get("/api/admin/comments/pending", loadOptionalUser, requireCatalogAdmin,
                 ...adminComment(comment),
                 isReply: Boolean(comment.parentId),
                 flags: author?.flags || 0,
-                restricted: Boolean(author?.restricted)
+                restricted: Boolean(author?.restricted),
+                isAdmin: Boolean(author?.isAdmin)
             };
         })));
     } catch (error) {
@@ -655,9 +655,15 @@ router.get("/api/admin/users", loadOptionalUser, requireCatalogAdmin, async (req
     const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
     const level = ["all", "admin", "user", "restricted", "flagged"].includes(req.query.level)
         ? req.query.level : "all";
+    const pageValue = req.query.page === undefined ? "1" : req.query.page;
+    const page = Number(pageValue);
+    if (typeof pageValue !== "string" || !/^[1-9]\d*$/.test(pageValue) ||
+        !Number.isSafeInteger(page) || !Number.isSafeInteger((page - 1) * 50)) {
+        return res.status(400).json({ error: "A valid page number is required." });
+    }
     try {
-        const users = await userService.listUsers({ search, level });
-        res.json(users.map(user => ({
+        const users = await userService.listUsers({ search, level, offset: (page - 1) * 50 });
+        res.json({ hasMore: users.length > 50, users: users.slice(0, 50).map(user => ({
             id: String(user._id),
             username: user.username,
             email: user.email,
@@ -665,7 +671,30 @@ router.get("/api/admin/users", loadOptionalUser, requireCatalogAdmin, async (req
             restricted: Boolean(user.restricted),
             flags: user.flags || 0,
             createdAt: user.createdAt
-        })));
+        })) });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get("/api/admin/users/:id", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id)) {
+        return res.status(400).json({ error: "A valid user id is required." });
+    }
+    try {
+        const user = await userService.getUserProfile(req.params.id);
+        if (!user) {
+            return res.status(404).json({ error: "That user was not found." });
+        }
+        res.json({
+            username: user.username,
+            email: user.email,
+            isAdmin: Boolean(user.isAdmin),
+            restricted: Boolean(user.restricted),
+            flags: user.flags || 0,
+            createdAt: user.createdAt,
+            favorites: (user.favorites || []).map(({ name, category, url }) => ({ name, category, url }))
+        });
     } catch (error) {
         next(error);
     }

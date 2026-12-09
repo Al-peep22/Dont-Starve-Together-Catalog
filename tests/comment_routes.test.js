@@ -24,6 +24,7 @@ test("comments wait for admin approval, flag declined authors, and respect restr
         }
         async getSession(token) { return accounts.get(sessions.get(token)) || null; }
         async getUser(id) { return accounts.get(String(id)); }
+        async getUserProfile(id) { return accounts.get(String(id)) || null; }
         async addFlag(id) { accounts.get(String(id)).flags++; }
         async setRestricted(id, restricted) {
             const account = accounts.get(id);
@@ -31,10 +32,12 @@ test("comments wait for admin approval, flag declined authors, and respect restr
             account.restricted = restricted;
             return true;
         }
-        async listUsers({ search, level }) {
+        async listUsers({ search, level, offset }) {
             return [...accounts.values()].filter(user =>
-                (!search || user.username.includes(search)) &&
-                (level !== "admin" || user.isAdmin));
+                (!search || user.username.includes(search) || user.email.includes(search)) &&
+                (level !== "admin" || user.isAdmin))
+                .sort((a, b) => a.username.localeCompare(b.username))
+                .slice(offset, offset + 51);
         }
     }
     class FakeCommentService {
@@ -48,6 +51,7 @@ test("comments wait for admin approval, flag declined authors, and respect restr
             return comments.filter(c => c.status === "approved" && c.category === category && c.entryId === entryId);
         }
         async listPending() { return comments.filter(comment => comment.status === "pending"); }
+        async listByUser(id) { return comments.filter(comment => String(comment.userId) === id); }
         async getThread(id) {
             const parent = comments.find(comment => comment._id === comments.find(c => c._id === id).parentId);
             return parent ? [parent] : [];
@@ -100,6 +104,7 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     const pending = await (await send("GET", "/api/admin/comments/pending", admin)).json();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].username, "player");
+    assert.equal((await send("POST", `/api/admin/comments/${pending[0].id}/approve`, user)).status, 403);
     assert.equal((await send("POST", `/api/admin/comments/${pending[0].id}/approve`, admin)).status, 200);
     const visible = await (await send("GET", "/api/comments?category=Item&id=abc")).json();
     assert.equal(visible[0].text, "Nice axe");
@@ -119,11 +124,47 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     assert.equal((await send("PUT", `/api/admin/users/${playerId}/restriction`, admin, { restricted: true })).status, 200);
     assert.equal((await send("POST", "/api/comments", user, { ...entry, text: "again" })).status, 403);
     assert.equal((await (await send("GET", "/api/auth/me", user)).json()).user.restricted, true);
+    assert.equal((await send("PUT", `/api/admin/users/${playerId}/restriction`, user, { restricted: false })).status, 403);
 
     const adminId = [...accounts.values()].find(a => a.username === "moderator")._id;
     assert.equal((await send("PUT", `/api/admin/users/${adminId}/restriction`, admin, { restricted: true })).status, 404);
     const adminComment = await send("POST", "/api/comments", admin, { ...entry, text: "Official" });
-    assert.equal((await adminComment.json()).status, "approved");
+    const adminCommentResult = await adminComment.json();
+    assert.equal(adminCommentResult.status, "pending");
+    assert.deepEqual((await (await send("GET", "/api/comments?category=Item&id=abc")).json()).map(c => c.text), ["Nice axe"]);
+    const adminPending = await (await send("GET", "/api/admin/comments/pending", admin)).json();
+    assert.equal(adminPending[0].isAdmin, true);
+    assert.equal((await send("POST", `/api/admin/comments/${adminCommentResult.comment.id}/approve`, admin)).status, 200);
+    assert.deepEqual((await (await send("GET", "/api/comments?category=Item&id=abc")).json()).map(c => c.text), ["Nice axe", "Official"]);
+
+    assert.equal((await send("GET", `/api/admin/users/${playerId}`, user)).status, 403);
+    assert.equal((await send("GET", "/api/admin/users/not-an-id", admin)).status, 400);
+    assert.equal((await send("GET", `/api/admin/users/${hex(999)}`, admin)).status, 404);
+    accounts.get(playerId).favorites = [{ name: "Axe", category: "Item", url: "/pages/Items/individual_item.html?id=abc", internal: "not exposed" }];
+    const profile = await (await send("GET", `/api/admin/users/${playerId}`, admin)).json();
+    assert.equal(profile.username, "player");
+    assert.equal(profile.restricted, true);
+    assert.equal(profile.flags, 1);
+    assert.equal(profile.favorites[0].name, "Axe");
+    assert.equal(profile.favorites[0].internal, undefined);
+    assert.equal(profile.password, undefined);
+    const playerComments = await (await send("GET", `/api/admin/users/${playerId}/comments`, admin)).json();
+    assert.deepEqual(playerComments.map(c => c.status), ["approved", "declined"]);
+
     const admins = await (await send("GET", "/api/admin/users?level=admin", admin)).json();
-    assert.deepEqual(admins.map(entry => entry.username), ["moderator"]);
+    assert.deepEqual(admins.users.map(entry => entry.username), ["moderator"]);
+    for (let i = 0; i < 55; i++) {
+        const id = hex(1000 + i);
+        accounts.set(id, { _id: id, username: `user${String(i).padStart(2, "0")}`, email: `${i}@example.test` });
+    }
+    const firstPage = await (await send("GET", "/api/admin/users?page=1", admin)).json();
+    const secondPage = await (await send("GET", "/api/admin/users?page=2", admin)).json();
+    assert.equal(firstPage.users.length, 50);
+    assert.equal(firstPage.hasMore, true);
+    assert.equal(secondPage.users.length, 7);
+    assert.equal(secondPage.hasMore, false);
+    assert.equal(new Set([...firstPage.users, ...secondPage.users].map(u => u.id)).size, 57);
+    const searched = await (await send("GET", "/api/admin/users?search=54%40example.test", admin)).json();
+    assert.deepEqual(searched.users.map(u => u.username), ["user54"]);
+    assert.equal((await send("GET", "/api/admin/users?page=0", admin)).status, 400);
 });

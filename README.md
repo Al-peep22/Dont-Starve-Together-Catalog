@@ -67,4 +67,6 @@ Visitors can register or sign in from the account link beside the navigation men
 
 The basic account system does not currently provide email verification or password recovery. Login and registration rate limiting is per server instance, so deployments with multiple instances need a shared rate-limit store before relying on it for abuse protection.
 
+Admins can open **Manage users** and **Review pending comments** from their profile or the navigation menu. The user page searches usernames and email addresses, pages through accounts, shows profiles and comments, and lets admins restrict or restore non-admin accounts. Restricted accounts cannot post comments. All new comments, including admin comments and replies, remain hidden until an admin approves them. Previously approved comments remain visible.
+
 The database credential previously present in source should be rotated in MongoDB, and the replacement should be set only in the hosting service's environment settings.

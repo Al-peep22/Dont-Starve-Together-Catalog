@@ -41,17 +41,20 @@ function renderPending() {
 
         actions.append(
             makeButton("Approve", () => review(comment, "approve")),
-            makeButton("Decline", () => review(comment, "decline")),
-            makeButton(comment.restricted ? "Remove restriction" : "Restrict user", async () => {
-                await adminRequest(`/api/admin/users/${comment.userId}/restriction`, "PUT", { restricted: !comment.restricted });
+            makeButton("Decline", () => review(comment, "decline"))
+        );
+        if (!comment.isAdmin) {
+            actions.append(makeButton(comment.restricted ? "Remove restriction" : "Restrict user", async () => {
+                const restricted = !comment.restricted;
+                await adminRequest(`/api/admin/users/${comment.userId}/restriction`, "PUT", { restricted });
                 for (const other of pendingComments) {
                     if (other.userId === comment.userId) {
-                        other.restricted = !comment.restricted;
+                        other.restricted = restricted;
                     }
                 }
                 renderPending();
-            })
-        );
+            }));
+        }
         card.append(actions, thread);
         pendingList.append(card);
     }

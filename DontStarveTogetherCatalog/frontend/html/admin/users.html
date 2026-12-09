@@ -9,6 +9,7 @@
 <body>
     <div data-site-header data-page-title="Users"></div>
     <main class="admin-page">
+        <h2>Manage users</h2>
         <form class="admin-filters" data-user-filters>
             <label>Search users <input type="search" name="search" maxlength="100" placeholder="Username or email"></label>
             <label>Access level
@@ -23,6 +24,11 @@
         </form>
         <p data-admin-status role="status" aria-live="polite">Loading users...</p>
         <ul class="admin-list" data-user-list></ul>
+        <div class="admin-actions" aria-label="User pages">
+            <button type="button" data-users-previous disabled>Previous</button>
+            <span data-users-page>Page 1</span>
+            <button type="button" data-users-next disabled>Next</button>
+        </div>
     </main>
     <script src="/js/header.js" defer></script>
     <script src="/js/admin_common.js" defer></script>

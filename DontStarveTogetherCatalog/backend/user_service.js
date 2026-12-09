@@ -130,7 +130,7 @@ class UserService {
         });
     }
 
-    async listUsers({ search = "", level = "all" } = {}) {
+    async listUsers({ search = "", level = "all", offset = 0 } = {}) {
         const filter = {};
         if (search) {
             const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -149,8 +149,16 @@ class UserService {
         return this.#withDatabase(database => database.collection("catalog_accounts")
             .find(filter, { projection: { username: 1, email: 1, isAdmin: 1, flags: 1, restricted: 1, createdAt: 1 } })
             .sort({ username: 1 })
-            .limit(500)
+            .skip(offset)
+            .limit(51)
             .toArray());
+    }
+
+    async getUserProfile(userId) {
+        return this.#withDatabase(database => database.collection("catalog_accounts").findOne(
+            { _id: new ObjectId(userId) },
+            { projection: { username: 1, email: 1, isAdmin: 1, flags: 1, restricted: 1, createdAt: 1, favorites: 1 } }
+        ));
     }
 
     async getUser(userId) {

@@ -10,6 +10,7 @@ const script = fs.readFileSync(path.join(
 
 async function showAccountType(user) {
     const profileAdmin = { textContent: "" };
+    const profileAdminLinks = { hidden: true };
     const profileStatus = { textContent: "" };
     const accountForms = { hidden: false };
     const profile = { hidden: true };
@@ -22,6 +23,7 @@ async function showAccountType(user) {
         "[data-account-forms]": accountForms,
         "[data-profile]": profile,
         "[data-profile-admin]": profileAdmin,
+        "[data-profile-admin-links]": profileAdminLinks,
         "[data-favorites-list]": favoritesList,
         "[data-profile-name]": profileName,
         "[data-login-form]": form,
@@ -46,17 +48,17 @@ async function showAccountType(user) {
         console
     });
     await new Promise(resolve => setImmediate(resolve));
-    return profileAdmin.textContent;
+    return { text: profileAdmin.textContent, linksHidden: profileAdminLinks.hidden };
 }
 
 test("profile identifies catalog administrators and standard users", async () => {
-    assert.equal(
+    assert.deepEqual(
         await showAccountType({ username: "admin", isAdmin: true }),
-        "Account type: Catalog administrator"
+        { text: "Account type: Catalog administrator", linksHidden: false }
     );
-    assert.equal(
+    assert.deepEqual(
         await showAccountType({ username: "player", isAdmin: false }),
-        "Account type: Standard user"
+        { text: "Account type: Standard user", linksHidden: true }
     );
 });
 
@@ -84,6 +86,7 @@ test("sign-in submits the catalog editor code with the account credentials", asy
         "[data-account-forms]": { hidden: false },
         "[data-profile]": { hidden: true },
         "[data-profile-admin]": { textContent: "" },
+        "[data-profile-admin-links]": { hidden: true },
         "[data-favorites-list]": { replaceChildren() {}, append() {} },
         "[data-profile-name]": { textContent: "" },
         "[data-login-form]": loginForm,

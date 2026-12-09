@@ -11,6 +11,7 @@ const script = fs.readFileSync(path.join(
 function createHeader(fetchAccount) {
     const listeners = {};
     const accountLink = { textContent: "Loading account..." };
+    const adminLinks = [{ hidden: true }, { hidden: true }];
     const element = {
         addEventListener() {},
         classList: { toggle() {} },
@@ -19,6 +20,7 @@ function createHeader(fetchAccount) {
     };
     const header = {
         dataset: {},
+        querySelectorAll: () => adminLinks,
         querySelector(selector) {
             if (selector === "[data-account-link]") return accountLink;
             if (selector === "[data-page-title]") return {};
@@ -37,7 +39,7 @@ function createHeader(fetchAccount) {
             ? Promise.resolve({ ok: true, text: async () => "" })
             : fetchAccount()
     });
-    return { accountLink, listeners, errors };
+    return { accountLink, adminLinks, listeners, errors };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -52,10 +54,16 @@ test("header displays account state and refreshes after account changes", async 
     user = { username: "guest123" };
     await header.listeners["account-changed"]();
     assert.equal(header.accountLink.textContent, "Signed in as guest123");
+    assert.ok(header.adminLinks.every(link => link.hidden));
+
+    user = { username: "moderator", isAdmin: true };
+    await header.listeners["account-changed"]();
+    assert.ok(header.adminLinks.every(link => !link.hidden));
 
     user = null;
     await header.listeners["account-changed"]();
     assert.equal(header.accountLink.textContent, "Sign up / Log in");
+    assert.ok(header.adminLinks.every(link => link.hidden));
 });
 
 test("a stale account response cannot overwrite a newer account change", async () => {
