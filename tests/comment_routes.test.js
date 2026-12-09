@@ -37,6 +37,12 @@ test("comments wait for admin approval, flag declined authors, and respect restr
         async getUser(id) { return accounts.get(String(id)); }
         async getUserProfile(id) { return accounts.get(String(id)) || null; }
         async addFlag(id) { accounts.get(String(id)).flags++; }
+        async clearFlags(id) {
+            const account = accounts.get(id);
+            if (!account) return false;
+            account.flags = 0;
+            return true;
+        }
         async setRestricted(id, restricted) {
             const account = accounts.get(id);
             if (!account || account.isAdmin) return false;
@@ -168,6 +174,16 @@ test("comments wait for admin approval, flag declined authors, and respect restr
     assert.equal(profile.password, undefined);
     const playerComments = await (await send("GET", `/api/admin/users/${playerId}/comments`, admin)).json();
     assert.deepEqual(playerComments.map(c => c.status), ["approved", "declined"]);
+
+    const flagsUrl = id => `/api/admin/users/${id}/flags`;
+    assert.equal((await send("PUT", flagsUrl(playerId), null)).status, 401);
+    assert.equal((await send("PUT", flagsUrl(playerId), user)).status, 403);
+    assert.equal((await send("PUT", flagsUrl("invalid"), admin)).status, 400);
+    assert.equal((await send("PUT", flagsUrl(hex(999)), admin)).status, 404);
+    assert.equal((await send("PUT", flagsUrl(playerId), admin)).status, 200);
+    assert.equal(accounts.get(playerId).flags, 0);
+    assert.equal(accounts.get(playerId).restricted, true);
+    assert.deepEqual((await (await send("GET", `/api/admin/users/${playerId}/comments`, admin)).json()).map(c => c.status), ["approved", "declined"]);
 
     const admins = await (await send("GET", "/api/admin/users?level=admin", admin)).json();
     assert.deepEqual(admins.users.map(entry => entry.username), ["moderator"]);

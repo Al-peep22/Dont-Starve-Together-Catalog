@@ -160,3 +160,77 @@ test("admin access changes persist and revoked accounts cannot use the editor co
     assert.equal(await service.setAdmin(String(new ObjectId()), true), false);
     await assert.rejects(service.grantAdmin(new ObjectId()), /Account no longer exists/);
 });
+
+test("clearing flags preserves restrictions and reports a missing user", async t => {
+    const account = { _id: new ObjectId(), flags: 4, restricted: true };
+    t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
+    t.mock.method(MongoClient.prototype, "db", () => ({
+        collection: () => ({
+            async updateOne(query, update) {
+                if (!account._id.equals(query._id)) return { matchedCount: 0 };
+                Object.assign(account, update.$set);
+                return { matchedCount: 1 };
+            }
+        })
+    }));
+    t.mock.method(MongoClient.prototype, "close", async () => {});
+
+    const service = new UserService();
+    assert.equal(await service.clearFlags(String(account._id)), true);
+    assert.equal(account.flags, 0);
+    assert.equal(account.restricted, true);
+    assert.equal(await service.clearFlags(String(new ObjectId())), false);
+});
+
+test("recovery tokens expire, work once, and invalidate existing sessions", async t => {
+    const crypto = require("node:crypto");
+    const account = { _id: "user", username: "player", email: "player@example.test" };
+    const sessions = [];
+    const accounts = {
+        async findOneAndUpdate(query, update) {
+            if (query.email !== account.email) return null;
+            Object.assign(account, update.$set);
+            return { username: account.username, email: account.email };
+        },
+        async updateOne(query, update) {
+            if (query.recoveryTokenHash !== account.recoveryTokenHash ||
+                !(account.recoveryExpiresAt > query.recoveryExpiresAt.$gt)) return { matchedCount: 0 };
+            Object.assign(account, update.$set);
+            delete account.recoveryTokenHash;
+            delete account.recoveryExpiresAt;
+            account.sessionVersion = (account.sessionVersion || 0) + update.$inc.sessionVersion;
+            return { matchedCount: 1 };
+        },
+        async findOne() { return account; }
+    };
+    const sessionCollection = {
+        async insertOne(session) { sessions.push(session); },
+        async findOne(query) {
+            return sessions.find(session => session.tokenHash === query.tokenHash) || null;
+        }
+    };
+    t.mock.method(MongoClient.prototype, "connect", async function () { return this; });
+    t.mock.method(MongoClient.prototype, "db", () => ({
+        collection: name => name === "sessions" ? sessionCollection : accounts
+    }));
+    t.mock.method(MongoClient.prototype, "close", async () => {});
+
+    const service = new UserService();
+    const session = await service.createSession(account._id);
+    assert.ok(await service.getSession(session));
+    assert.equal(await service.createRecovery("missing@example.test"), null);
+    const first = await service.createRecovery(account.email);
+    assert.equal(account.recoveryTokenHash, crypto.createHash("sha256").update(first.token).digest("hex"));
+    assert.notEqual(account.recoveryTokenHash, first.token);
+    const second = await service.createRecovery(account.email);
+    assert.equal(await service.resetCredentials(first.token, "new secure password", ""), false);
+    account.recoveryExpiresAt = new Date(0);
+    assert.equal(await service.resetCredentials(second.token, "new secure password", ""), false);
+    const valid = await service.createRecovery(account.email);
+    assert.equal(await service.resetCredentials(valid.token, "new secure password", "renamed"), true);
+    assert.equal(account.username, "renamed");
+    assert.notEqual(account.passwordHash, "new secure password");
+    assert.equal(await service.getSession(session), null);
+    assert.equal(await service.resetCredentials(valid.token, "new secure password", ""), false);
+    assert.ok(await service.getSession(await service.createSession(account._id, account.sessionVersion)));
+});

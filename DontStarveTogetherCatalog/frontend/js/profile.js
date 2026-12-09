@@ -5,6 +5,48 @@ const profileAdmin = document.querySelector("[data-profile-admin]");
 const profileAdminLinks = document.querySelector("[data-profile-admin-links]");
 const favoritesList = document.querySelector("[data-favorites-list]");
 let profileRequestVersion = 0;
+const accountPanels = document.querySelectorAll("[data-account-panel]");
+let recoveryToken = null;
+
+function showAccountPanel(name) {
+    for (const panel of accountPanels) {
+        panel.hidden = panel.dataset.accountPanel !== name;
+    }
+    profileStatus.textContent = "";
+}
+
+function openRecoveryLink() {
+    const token = new URLSearchParams((window.location.hash || "").replace(/^#/, "")).get("recover");
+    if (!token) return;
+    recoveryToken = token;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    profileRequestVersion++;
+    accountForms.hidden = false;
+    profile.hidden = true;
+    showAccountPanel("reset");
+}
+
+window.addEventListener("hashchange", openRecoveryLink);
+
+for (const details of document.querySelectorAll("[data-admin-code-toggle]")) {
+    details.addEventListener("toggle", () => {
+        const input = details.querySelector("input");
+        input.disabled = !details.open;
+        if (!details.open) input.value = "";
+    });
+}
+
+for (const link of document.querySelectorAll("[data-show-account]")) {
+    link.addEventListener("click", event => {
+        event.preventDefault();
+        if (recoveryToken) {
+            recoveryToken = null;
+            openRecoveryLink();
+            if (!recoveryToken) showProfile();
+        }
+        showAccountPanel(link.dataset.showAccount);
+    });
+}
 
 function showFavoriteImage(container, item) {
     container.replaceChildren();
@@ -99,8 +141,12 @@ async function showProfile() {
         }
         const { user } = await response.json();
         if (requestVersion !== profileRequestVersion) return;
-        accountForms.hidden = Boolean(user);
-        profile.hidden = !user;
+        accountForms.hidden = Boolean(user) && !recoveryToken;
+        profile.hidden = !user || Boolean(recoveryToken);
+        if (recoveryToken) {
+            showAccountPanel("reset");
+            return;
+        }
         if (!user) {
             profileStatus.textContent = "";
             return;
@@ -156,6 +202,47 @@ async function showProfile() {
     }
 }
 
+document.querySelector("[data-recovery-form]").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    profileStatus.textContent = "";
+    try {
+        const result = await accountRequest("/api/auth/recovery", "POST", Object.fromEntries(new FormData(form)));
+        form.reset();
+        profileStatus.textContent = result.message;
+    } catch (error) {
+        console.error("Account recovery request failed:", error);
+        profileStatus.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.querySelector("[data-reset-form]").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    profileStatus.textContent = "";
+    try {
+        const result = await accountRequest("/api/auth/reset", "POST", {
+            ...Object.fromEntries(new FormData(form)), token: recoveryToken
+        });
+        recoveryToken = null;
+        form.reset();
+        showAccountPanel("login");
+        profileStatus.textContent = result.message;
+        document.dispatchEvent(new Event("account-changed"));
+    } catch (error) {
+        console.error("Credential reset failed:", error);
+        profileStatus.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
 for (const [selector, endpoint] of [
     ["[data-login-form]", "/api/auth/login"],
     ["[data-register-form]", "/api/auth/register"]
@@ -170,6 +257,7 @@ for (const [selector, endpoint] of [
             await accountRequest(endpoint, "POST", Object.fromEntries(new FormData(form)));
             document.dispatchEvent(new Event("account-changed"));
             form.reset();
+            for (const details of form.querySelectorAll("[data-admin-code-toggle]")) details.open = false;
             await showProfile();
         } catch (error) {
             console.error("Account request failed:", error);

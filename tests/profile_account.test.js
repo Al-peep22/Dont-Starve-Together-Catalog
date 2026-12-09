@@ -39,6 +39,8 @@ async function showAccountType(user) {
         "[data-profile-name]": profileName,
         "[data-login-form]": form,
         "[data-register-form]": form,
+        "[data-recovery-form]": form,
+        "[data-reset-form]": form,
         "[data-logout]": logoutButton
     };
     const fetch = async url => url === "/api/auth/me"
@@ -48,12 +50,13 @@ async function showAccountType(user) {
     vm.runInNewContext(script, {
         document: {
             querySelector: selector => elements[selector],
+            querySelectorAll: () => [],
             dispatchEvent() {},
             createElement: () => ({ append() {} })
         },
         fetch,
-        window: { location: { origin: "http://localhost" } },
-        URL,
+        window: { location: { origin: "http://localhost" }, addEventListener() {} },
+        URL, URLSearchParams,
         FormData,
         Event,
         console
@@ -99,6 +102,8 @@ test("favorites render linked cards with current catalog and lore images", async
         "[data-profile-name]": element(),
         "[data-login-form]": form,
         "[data-register-form]": form,
+        "[data-recovery-form]": form,
+        "[data-reset-form]": form,
         "[data-logout]": element()
     };
     const favorites = [
@@ -112,8 +117,8 @@ test("favorites render linked cards with current catalog and lore images", async
     const calls = [];
     const errors = [];
     const context = vm.createContext({
-        document: { querySelector: selector => elements[selector] || null, createElement: element },
-        window: { location: { origin: "http://localhost" } },
+        document: { querySelector: selector => elements[selector] || null, querySelectorAll: () => [], createElement: element },
+        window: { location: { origin: "http://localhost" }, addEventListener() {} },
         fetch: async url => {
             calls.push(url);
             if (url === "/api/auth/me") return { ok: true, json: async () => ({ user: { username: "player" } }) };
@@ -123,7 +128,7 @@ test("favorites render linked cards with current catalog and lore images", async
             if (url === "/api/lore/2") return { ok: true, json: async () => ({ page: { media: [{ type: "image", url: "images/story.png" }] } }) };
             return { ok: false, status: 500 };
         },
-        URL, FormData, Event,
+        URL, URLSearchParams, FormData, Event,
         console: { error: (...args) => errors.push(args) }
     });
     const jsDirectory = path.join(htmlDirectory, "..", "js");
@@ -163,6 +168,7 @@ test("sign-in submits the catalog editor code with the account credentials", asy
             if (eventName === "submit") this.submit = handler;
         },
         querySelector() { return { disabled: false }; },
+        querySelectorAll() { return []; },
         reset() {}
     };
     const otherForm = {
@@ -179,6 +185,8 @@ test("sign-in submits the catalog editor code with the account credentials", asy
         "[data-profile-name]": { textContent: "" },
         "[data-login-form]": loginForm,
         "[data-register-form]": otherForm,
+        "[data-recovery-form]": otherForm,
+        "[data-reset-form]": otherForm,
         "[data-logout]": { addEventListener() {} }
     };
     class FormDataMock {
@@ -193,6 +201,7 @@ test("sign-in submits the catalog editor code with the account credentials", asy
     vm.runInNewContext(script, {
         document: {
             querySelector: selector => elements[selector],
+            querySelectorAll: () => [],
             dispatchEvent() {},
             createElement: () => ({ append() {} })
         },
@@ -207,8 +216,8 @@ test("sign-in submits the catalog editor code with the account credentials", asy
             }
             return { ok: true, json: async () => [] };
         },
-        window: { location: { origin: "http://localhost" } },
-        URL,
+        window: { location: { origin: "http://localhost" }, addEventListener() {} },
+        URL, URLSearchParams,
         FormData: FormDataMock,
         Event,
         console
@@ -221,4 +230,66 @@ test("sign-in submits the catalog editor code with the account credentials", asy
         password: "a long test password",
         admin_code: "editor-secret"
     });
+});
+
+test("recovery links open the reset form even when the profile page is already open", async () => {
+    const panels = ["login", "register", "recovery", "reset"].map(name => ({
+        dataset: { accountPanel: name }, hidden: name !== "login"
+    }));
+    const form = { addEventListener() {} };
+    const accountForms = { hidden: true };
+    const profile = { hidden: false };
+    const elements = {
+        "[data-profile-status]": { textContent: "" },
+        "[data-account-forms]": accountForms,
+        "[data-profile]": profile,
+        "[data-profile-admin]": {},
+        "[data-profile-admin-links]": {},
+        "[data-favorites-list]": {},
+        "[data-login-form]": form,
+        "[data-register-form]": form,
+        "[data-recovery-form]": form,
+        "[data-reset-form]": form,
+        "[data-logout]": form
+    };
+    let hashchange;
+    let replaced;
+    const adminInput = { disabled: true, value: "" };
+    const adminDetails = {
+        open: false,
+        addEventListener(event, handler) { if (event === "toggle") this.toggle = handler; },
+        querySelector() { return adminInput; }
+    };
+    const window = {
+        location: { hash: "", pathname: "/pages/profile.html", search: "", origin: "http://localhost" },
+        history: { replaceState: (state, title, url) => { replaced = url; } },
+        addEventListener: (event, handler) => { if (event === "hashchange") hashchange = handler; }
+    };
+    vm.runInNewContext(script, {
+        document: {
+            querySelector: selector => elements[selector],
+            querySelectorAll: selector => {
+                if (selector === "[data-account-panel]") return panels;
+                if (selector === "[data-admin-code-toggle]") return [adminDetails];
+                return [];
+            }
+        },
+        window, URLSearchParams, console,
+        fetch: async () => ({ ok: true, json: async () => ({ user: null }) })
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    adminDetails.open = true;
+    adminDetails.toggle();
+    assert.equal(adminInput.disabled, false);
+    adminInput.value = "editor-code";
+    adminDetails.open = false;
+    adminDetails.toggle();
+    assert.equal(adminInput.disabled, true);
+    assert.equal(adminInput.value, "");
+    window.location.hash = `#recover=${"a".repeat(64)}`;
+    hashchange();
+    assert.equal(replaced, "/pages/profile.html");
+    assert.equal(accountForms.hidden, false);
+    assert.equal(profile.hidden, true);
+    assert.deepEqual(panels.map(panel => panel.hidden), [true, true, true, false]);
 });

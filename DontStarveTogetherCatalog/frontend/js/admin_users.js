@@ -101,6 +101,13 @@ function renderUser(user) {
         button.textContent = comments.hidden ? "View comments" : "Hide comments";
     }));
 
+    if (user.flags > 0) {
+        actions.append(makeButton("Clear all flags", async () => {
+            if (!window.confirm(`Clear all flags for ${user.username}? This does not remove any restriction.`)) return;
+            await adminRequest(`/api/admin/users/${user.id}/flags`, "PUT", {});
+            await loadUsers();
+        }));
+    }
     if (!user.isAdmin) {
         actions.append(makeButton(user.restricted ? "Remove restriction" : "Restrict user", async () => {
             await adminRequest(`/api/admin/users/${user.id}/restriction`, "PUT", { restricted: !user.restricted });

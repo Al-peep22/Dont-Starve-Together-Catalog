@@ -68,7 +68,7 @@ test("user management pages through results and opens profiles, comments, and re
     assert.equal(previous.disabled, false);
 
     const card = list.children[0];
-    const [profileButton, commentsButton, restrictButton] = card.children[1].children;
+    const [profileButton, commentsButton, , restrictButton] = card.children[1].children;
     await profileButton.action(profileButton);
     assert.equal(card.children[2].hidden, false);
     assert.equal(card.children[2].children[2].children[0].children[0].href, "http://localhost/item");
@@ -83,6 +83,49 @@ test("user management pages through results and opens profiles, comments, and re
     await flush();
     assert.equal(label.textContent, "Page 1");
     assert.match(calls.at(-1).url, /level=restricted.*page=1/);
+});
+
+test("clearing flags requires confirmation and refreshes the user list", async () => {
+    const list = element();
+    const filters = { ...element(), elements: { search: element(), level: element() } };
+    const nodes = {
+        "[data-user-list]": list, "[data-user-filters]": filters,
+        "[data-users-previous]": element(), "[data-users-next]": element(), "[data-users-page]": element()
+    };
+    const user = { id: "123", username: "player", email: "player@example.test", flags: 3, restricted: true };
+    let confirmed = false;
+    let requests = 0;
+    class FormDataMock {
+        *[Symbol.iterator]() { yield ["search", ""]; yield ["level", "all"]; }
+    }
+    vm.runInNewContext(script("admin_users.js"), {
+        document: { querySelector: selector => nodes[selector], createElement: element },
+        adminStatus: element(),
+        adminRequest: async (url, method, data) => {
+            if (method === "PUT") {
+                assert.equal(url, "/api/admin/users/123/flags");
+                assert.deepEqual(Object.keys(data), []);
+                requests++;
+                user.flags = 0;
+            }
+            return { users: [user], hasMore: false };
+        },
+        makeButton: (text, action) => ({ textContent: text, action }),
+        userLabel: (name, flags) => `${name} (${flags})`,
+        window: { confirm: () => confirmed },
+        URLSearchParams, FormData: FormDataMock, setTimeout, clearTimeout, console
+    });
+    await flush();
+    const buttons = () => list.children[0].children[1].children;
+    const clear = buttons().find(button => button.textContent === "Clear all flags");
+    await clear.action();
+    assert.equal(requests, 0);
+    confirmed = true;
+    await clear.action();
+    assert.equal(requests, 1);
+    assert.equal(user.restricted, true);
+    assert.equal(list.children[0].children[0].children[0], "player (0)");
+    assert.equal(buttons().some(button => button.textContent === "Clear all flags"), false);
 });
 
 test("pending review updates restrictions consistently and does not offer them for admins", async () => {

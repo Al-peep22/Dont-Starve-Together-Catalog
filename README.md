@@ -5,7 +5,7 @@ https://dont-starve-together-catalog.onrender.com/
 
 ## OR Run locally
 
-Requires Node.js LTS and a MongoDB database. From the repository root:
+Requires Node.js 20 or newer and a MongoDB database. From the repository root:
 
 ```powershell
 npm ci
@@ -24,7 +24,13 @@ Configure the service with:
 - **Database name:** `MONGO_DATABASE=dst_catalog` (the current default)
 - **Optional environment variable:** `ADMIN_TOKEN` set to a long, unique secret. Visitors who enter this code when creating an account or signing in can edit and delete catalog entries from their detail pages and use the `/add` form. Signing in with the code grants editor access unless another admin previously removed it. Without it, new accounts cannot receive editor access through the code; existing editor accounts retain their access.
 
-Set `ADMIN_TOKEN` on the deployed service itself; a local `.env` does not configure Render. Enter the code in the optional **Catalog Editor Code** field alongside a normal username/email and password. If you already have a standard account, sign out and sign back in with the code to promote it. An incorrect code or an unconfigured server is reported instead of silently creating a standard account.
+Set `ADMIN_TOKEN` on the deployed service itself; a local `.env` does not configure Render. Select **Want admin privileges?** to reveal the Catalog Editor Code field when signing in or registering. If you already have a standard account, sign out and sign back in with the code to promote it. An incorrect code or an unconfigured server is reported instead of silently creating a standard account.
+
+### Account recovery email
+
+To enable account recovery, configure `APP_ORIGIN` as the site's public HTTPS origin (without a path), and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` for an authenticated SMTP provider. Port 465 uses implicit TLS; other ports require STARTTLS. For local development only, `APP_ORIGIN` may use HTTP with `localhost` or `127.0.0.1`. Set these variables on the deployed service, not just in the local `.env`, and never commit credentials.
+
+The recovery email includes the account's username and a link to set a new password and optionally change the username. Links expire after 30 minutes, can be used once, and are replaced when another recovery email is requested. Updating credentials signs out existing sessions. Responses do not disclose whether an email belongs to an account; delivery failures are logged on the server. Without SMTP configuration, recovery reports that it is unavailable.
 
 The Add Item form supports the catalog categories, optional descriptions and images, and optional additional fields entered as a JSON object.
 
@@ -69,6 +75,6 @@ Favorites appear on the profile as image cards linking to their detail pages. Mi
 
 The basic account system does not currently provide email verification or password recovery. Login and registration rate limiting is per server instance, so deployments with multiple instances need a shared rate-limit store before relying on it for abuse protection.
 
-Admins can open **Add item**, **Manage users**, and **Review pending comments** from their profile. These pages and their administrative actions require an admin account, including when accessed directly by URL. The user page searches usernames and email addresses, pages through accounts, shows profiles and comments, and lets admins restrict or restore non-admin accounts. Admins can grant or remove another account's admin access, but cannot remove their own. An account whose admin access was removed cannot regain it with the editor code; another admin must restore it. Existing comment restrictions remain in place when an account is promoted or demoted. Restricted non-admin accounts cannot post comments. All new comments, including admin comments and replies, remain hidden until an admin approves them. Previously approved comments remain visible.
+Admins can open **Add item**, **Manage users**, and **Review pending comments** from their profile. These pages and their administrative actions require an admin account, including when accessed directly by URL. The user page searches usernames and email addresses, pages through accounts, shows profiles and comments, and lets admins restrict or restore non-admin accounts. Admins can clear all flags for an account; this does not remove restrictions or change comment statuses. Admins can grant or remove another account's admin access, but cannot remove their own. An account whose admin access was removed cannot regain it with the editor code; another admin must restore it. Existing comment restrictions remain in place when an account is promoted or demoted. Restricted non-admin accounts cannot post comments. All new comments, including admin comments and replies, remain hidden until an admin approves them. Previously approved comments remain visible.
 
 The database credential previously present in source should be rotated in MongoDB, and the replacement should be set only in the hosting service's environment settings.

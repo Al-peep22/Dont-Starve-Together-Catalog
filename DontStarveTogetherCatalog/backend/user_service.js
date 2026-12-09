@@ -29,6 +29,7 @@ class UserService {
             await Promise.all([
                 database.collection("catalog_accounts").createIndex({ username: 1 }, { unique: true }),
                 database.collection("catalog_accounts").createIndex({ email: 1 }, { unique: true }),
+                database.collection("catalog_accounts").createIndex({ recoveryTokenHash: 1 }, { sparse: true }),
                 database.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
                 database.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
             ]);
@@ -80,7 +81,8 @@ class UserService {
                 _id: user._id,
                 username: user.username,
                 email: user.email,
-                isAdmin: Boolean(user.isAdmin)
+                isAdmin: Boolean(user.isAdmin),
+                sessionVersion: user.sessionVersion || 0
             };
         });
     }
@@ -100,13 +102,14 @@ class UserService {
         });
     }
 
-    async createSession(userId) {
+    async createSession(userId, sessionVersion = 0) {
         const token = crypto.randomBytes(32).toString("hex");
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
         const createdAt = new Date();
         await this.#withDatabase(database => database.collection("sessions").insertOne({
             userId,
             tokenHash,
+            sessionVersion,
             createdAt,
             expiresAt: new Date(createdAt.getTime() + sessionLifetimeMs)
         }));
@@ -126,11 +129,37 @@ class UserService {
             if (!session) {
                 return null;
             }
-            return database.collection("catalog_accounts").findOne(
+            const user = await database.collection("catalog_accounts").findOne(
                 { _id: session.userId },
-                { projection: { username: 1, email: 1, favorites: 1, isAdmin: 1, flags: 1, restricted: 1 } }
+                { projection: { username: 1, email: 1, favorites: 1, isAdmin: 1, flags: 1, restricted: 1, sessionVersion: 1 } }
             );
+            if (!user || (session.sessionVersion || 0) !== (user.sessionVersion || 0)) return null;
+            return user;
         });
+    }
+
+    async createRecovery(email) {
+        const token = crypto.randomBytes(32).toString("hex");
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        const user = await this.#withDatabase(database => database.collection("catalog_accounts").findOneAndUpdate(
+            { email },
+            { $set: { recoveryTokenHash: tokenHash, recoveryExpiresAt: new Date(Date.now() + 30 * 60 * 1000) } },
+            { projection: { username: 1, email: 1 }, returnDocument: "after" }
+        ));
+        return user ? { token, username: user.username, email: user.email } : null;
+    }
+
+    async resetCredentials(token, password, username) {
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        const salt = crypto.randomBytes(16);
+        const passwordHash = await scrypt(password, salt, 64);
+        const fields = { passwordSalt: salt.toString("hex"), passwordHash: passwordHash.toString("hex") };
+        if (username) fields.username = username;
+        const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { recoveryTokenHash: tokenHash, recoveryExpiresAt: { $gt: new Date() } },
+            { $set: fields, $unset: { recoveryTokenHash: "", recoveryExpiresAt: "" }, $inc: { sessionVersion: 1 } }
+        ));
+        return result.matchedCount > 0;
     }
 
     async listUsers({ search = "", level = "all", offset = 0 } = {}) {
@@ -176,6 +205,14 @@ class UserService {
             { _id: new ObjectId(userId) },
             { $inc: { flags: 1 } }
         ));
+    }
+
+    async clearFlags(userId) {
+        const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { _id: new ObjectId(userId) },
+            { $set: { flags: 0 } }
+        ));
+        return result.matchedCount > 0;
     }
 
     async setRestricted(userId, restricted) {

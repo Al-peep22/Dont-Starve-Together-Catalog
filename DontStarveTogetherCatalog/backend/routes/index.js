@@ -10,6 +10,7 @@ const AppService = require("../app_service");
 const UserService = require("../user_service");
 const { createAuthMiddleware } = require("../middleware/auth");
 const CommentService = require("../comment_service");
+const { recoveryMailConfig, sendRecoveryEmail } = require("../recovery_mail");
 
 const service = new AppService();
 const userService = new UserService();
@@ -77,6 +78,14 @@ const accountRateLimit = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "Too many account requests. Try again later." }
+});
+
+const recoveryRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many recovery requests. Try again later." }
 });
 
 function requireSameOriginJson(req, res, next) {
@@ -191,7 +200,7 @@ router.post("/api/auth/register", accountRateLimit, async (req, res) => {
             password,
             isAdmin: isValidAdminCode(body.admin_code)
         });
-        const token = await userService.createSession(user._id);
+        const token = await userService.createSession(user._id, user.sessionVersion || 0);
         setSessionCookie(req, res, token);
         res.status(201).json({
             user: { username: user.username, email: user.email, isAdmin: user.isAdmin }
@@ -229,12 +238,64 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
             }
             user.isAdmin = true;
         }
-        const token = await userService.createSession(user._id);
+        const token = await userService.createSession(user._id, user.sessionVersion || 0);
         setSessionCookie(req, res, token);
         res.json({ user: { username: user.username, email: user.email, isAdmin: user.isAdmin } });
     } catch (error) {
         console.error("Error signing in:", error);
         res.status(500).json({ error: "Failed to sign in." });
+    }
+});
+
+router.post("/api/auth/recovery", recoveryRateLimit, async (req, res) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (email.length > 254 || !/^[^\s@,;:<>"()[\]\\]+@[^\s@,;:<>"()[\]\\]+\.[^\s@,;:<>"()[\]\\]+$/.test(email)) {
+        return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    let config;
+    try {
+        config = recoveryMailConfig();
+    } catch (error) {
+        console.error("Account recovery configuration error:", error.message);
+        return res.status(503).json({ error: "Account recovery is not available right now." });
+    }
+    try {
+        await ensureUserIndexes();
+        const recovery = await userService.createRecovery(email);
+        res.json({ message: "If an account exists for that email, a recovery message will be sent." });
+        if (recovery) {
+            sendRecoveryEmail(config, recovery).catch(error => {
+                console.error("Failed to send account recovery email:", error.message);
+            });
+        }
+    } catch (error) {
+        console.error("Error requesting account recovery:", error);
+        res.status(500).json({ error: "Unable to request account recovery." });
+    }
+});
+
+router.post("/api/auth/reset", recoveryRateLimit, async (req, res) => {
+    const body = req.body || {};
+    const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+    if (
+        typeof body.token !== "string" || !/^[a-f0-9]{64}$/.test(body.token) ||
+        (username && !/^[a-zA-Z0-9_]{3,32}$/.test(username)) ||
+        typeof body.password !== "string" || body.password.length < 12 || body.password.length > 256
+    ) {
+        return res.status(400).json({ error: "Enter a valid recovery link, username, and password of at least 12 characters." });
+    }
+    try {
+        await ensureUserIndexes();
+        if (!await userService.resetCredentials(body.token, body.password, username)) {
+            return res.status(400).json({ error: "This recovery link is invalid or has expired." });
+        }
+        res.json({ message: "Credentials updated. You can now sign in." });
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ error: "That username is already registered." });
+        }
+        console.error("Error resetting credentials:", error);
+        res.status(500).json({ error: "Unable to update your credentials." });
     }
 });
 
@@ -713,6 +774,20 @@ router.get("/api/admin/users/:id/comments", loadOptionalUser, requireCatalogAdmi
     }
     try {
         res.json((await commentService.listByUser(req.params.id)).map(adminComment));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put("/api/admin/users/:id/flags", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id)) {
+        return res.status(400).json({ error: "A valid user id is required." });
+    }
+    try {
+        if (!await userService.clearFlags(req.params.id)) {
+            return res.status(404).json({ error: "That user was not found." });
+        }
+        res.json({ success: true });
     } catch (error) {
         next(error);
     }

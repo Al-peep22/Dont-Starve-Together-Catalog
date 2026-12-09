@@ -44,6 +44,22 @@
             cursor: pointer;
         }
 
+        .profile-page details {
+            margin: 4px 0;
+        }
+
+        .profile-page summary {
+            cursor: pointer;
+            text-decoration: underline;
+        }
+
+        .account-links {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: center;
+        }
+
         /* Overrides browser autofill text color (Chrome/Safari) */
         .profile-page input:-webkit-autofill {
             -webkit-text-fill-color: #000000 !important;
@@ -55,22 +71,54 @@
     <main class="profile-page">
         <p data-profile-status role="status" aria-live="polite"></p>
         <section data-account-forms hidden>
-            <h2>Sign in</h2>
-            <form data-login-form>
-                <label>Username or email <input name="identifier" autocomplete="username" required></label>
-                <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-                <label>Catalog Editor Code (Optional) <input name="admin_code" type="password" autocomplete="new-password"></label>
-                <button type="submit">Sign in</button>
-            </form>
-            <h2>Create an account</h2>
-            <form data-register-form>
-                <label>Username <input name="username" autocomplete="username" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]+" required></label>
-                <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
-                <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-                <label>Catalog Editor Code (Optional) <input name="admin_code" type="password" autocomplete="new-password"></label>
-                <button type="submit">Create account</button>
-
-            </form>
+            <div data-account-panel="login">
+                <h2>Sign in</h2>
+                <form data-login-form>
+                    <label>Username <input name="identifier" autocomplete="username" required></label>
+                    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+                    <button type="submit">Sign in</button>
+                    <details data-admin-code-toggle>
+                        <summary>Want admin privileges?</summary>
+                        <label>Catalog Editor Code <input name="admin_code" type="password" autocomplete="off" disabled></label>
+                    </details>
+                </form>
+                <div class="account-links">
+                    <a href="#create-account" data-show-account="register">New user? Create an account</a>
+                    <a href="#recover-account" data-show-account="recovery">Forgot username or password?</a>
+                </div>
+            </div>
+            <div data-account-panel="register" hidden>
+                <h2>Create an account</h2>
+                <form data-register-form>
+                    <label>Username <input name="username" autocomplete="username" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]+" required></label>
+                    <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+                    <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+                    <button type="submit">Create account</button>
+                    <details data-admin-code-toggle>
+                        <summary>Want admin privileges?</summary>
+                        <label>Catalog Editor Code <input name="admin_code" type="password" autocomplete="off" disabled></label>
+                    </details>
+                </form>
+                <a href="#sign-in" data-show-account="login">Back to sign in</a>
+            </div>
+            <div data-account-panel="recovery" hidden>
+                <h2>Recover your account</h2>
+                <p>Enter your account email to receive your username and a link to update your credentials.</p>
+                <form data-recovery-form>
+                    <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+                    <button type="submit">Send recovery email</button>
+                </form>
+                <a href="#sign-in" data-show-account="login">Back to sign in</a>
+            </div>
+            <div data-account-panel="reset" hidden>
+                <h2>Update your credentials</h2>
+                <form data-reset-form>
+                    <label>New username (optional) <input name="username" autocomplete="username" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]+"></label>
+                    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+                    <button type="submit">Update credentials</button>
+                </form>
+                <a href="#sign-in" data-show-account="login">Back to sign in</a>
+            </div>
         </section>
         <section data-profile hidden>
             <h2 data-profile-name></h2>
