@@ -7,6 +7,17 @@ const vm = require("node:vm");
 const script = fs.readFileSync(path.join(
     __dirname, "..", "DontStarveTogetherCatalog", "frontend", "js", "profile.js"
 ), "utf8");
+const htmlDirectory = path.join(__dirname, "..", "DontStarveTogetherCatalog", "frontend", "html");
+
+test("admin page links are in the profile, not the shared navigation", () => {
+    const profile = fs.readFileSync(path.join(htmlDirectory, "profile.html"), "utf8");
+    const header = fs.readFileSync(path.join(htmlDirectory, "partials", "header.html"), "utf8");
+    const links = profile.match(/<div data-profile-admin-links hidden>([\s\S]*?)<\/div>/)[1];
+    for (const url of ["/add", "/admin/comments", "/admin/users"]) {
+        assert.ok(links.includes(`href="${url}"`));
+        assert.ok(!header.includes(`href="${url}"`));
+    }
+});
 
 async function showAccountType(user) {
     const profileAdmin = { textContent: "" };

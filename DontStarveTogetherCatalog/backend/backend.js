@@ -41,7 +41,6 @@ app.get("/", (req, res) => {
 
 const adminPages = {
     "/add": "add_form.html",
-    "/pages/add_form.html": "add_form.html",
     "/admin/comments": path.join("admin", "comments.html"),
     "/admin/users": path.join("admin", "users.html")
 };
@@ -51,8 +50,21 @@ for (const [route, file] of Object.entries(adminPages)) {
     });
 }
 
-// /pages mirrors frontend/html; the protected admin pages are handled above first.
-app.use("/pages/admin", loadOptionalUser, requireCatalogAdmin, express.static(path.join(htmlDirectory, "admin"), { index: false }));
+app.use("/pages", (req, res, next) => {
+    let pagePath;
+    try {
+        pagePath = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, "/")).toLowerCase();
+    } catch (error) {
+        return res.status(400).send("Invalid page path.");
+    }
+    if (pagePath === "/add_form.html" || pagePath === "/admin" || pagePath.startsWith("/admin/")) {
+        return loadOptionalUser(req, res, error => {
+            if (error) return next(error);
+            return requireCatalogAdmin(req, res, next);
+        });
+    }
+    next();
+});
 app.use("/pages", express.static(htmlDirectory, { index: false }));
 app.use("/", require("./routes"));
 

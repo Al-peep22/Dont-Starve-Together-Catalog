@@ -6,8 +6,6 @@ async function updateHeaderAccount() {
     if (!headerMount) {
         return;
     }
-    const adminLinks = headerMount.querySelectorAll ? headerMount.querySelectorAll("[data-admin-only]") : [];
-
     const requestVersion = ++accountRequestVersion;
     try {
         const response = await fetch("/api/auth/me");
@@ -19,18 +17,12 @@ async function updateHeaderAccount() {
             if (accountLink) {
                 accountLink.textContent = user ? `Signed in as ${user.username}` : "Sign up / Log in";
             }
-            for (const link of adminLinks) {
-                link.hidden = !user || !user.isAdmin;
-            }
         }
     } catch (error) {
         if (requestVersion === accountRequestVersion) {
             console.error("Failed to load account status:", error);
             if (accountLink) {
                 accountLink.textContent = "Account unavailable";
-            }
-            for (const link of adminLinks) {
-                link.hidden = true;
             }
         }
     }
