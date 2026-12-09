@@ -110,13 +110,29 @@ function requireUser(req, res, next) {
 }
 
 function isValidAdminCode(code) {
-    const expectedCode = process.env.ADMIN_TOKEN;
+    const expectedCode = (process.env.ADMIN_TOKEN || "").trim();
     if (typeof code !== "string" || !expectedCode) {
         return false;
     }
-    const submitted = Buffer.from(code);
+    const submitted = Buffer.from(code.trim());
     const expected = Buffer.from(expectedCode);
     return submitted.length === expected.length && crypto.timingSafeEqual(submitted, expected);
+}
+
+function adminCodeError(code) {
+    if (code === undefined || code === "") {
+        return null;
+    }
+    if (typeof code !== "string") {
+        return { status: 400, error: "The catalog editor code must be a string." };
+    }
+    if (!(process.env.ADMIN_TOKEN || "").trim()) {
+        return { status: 503, error: "Catalog editor access is not configured on this server." };
+    }
+    if (!isValidAdminCode(code)) {
+        return { status: 403, error: "The catalog editor code is incorrect." };
+    }
+    return null;
 }
 
 function validateAccountInput(username, email, password) {
@@ -158,6 +174,10 @@ router.post("/api/auth/register", accountRateLimit, async (req, res) => {
             error: "Use a 3-32 character username, a valid email address, and a password of at least 12 characters."
         });
     }
+    const codeError = adminCodeError(body.admin_code);
+    if (codeError) {
+        return res.status(codeError.status).json({ error: codeError.error });
+    }
 
     try {
         await ensureUserIndexes();
@@ -195,8 +215,9 @@ router.post("/api/auth/login", accountRateLimit, async (req, res) => {
         if (!user) {
             return res.status(401).json({ error: "The username/email or password is incorrect." });
         }
-        if (typeof body.admin_code === "string" && body.admin_code && !isValidAdminCode(body.admin_code)) {
-            return res.status(403).json({ error: "The catalog editor code is incorrect." });
+        const codeError = adminCodeError(body.admin_code);
+        if (codeError) {
+            return res.status(codeError.status).json({ error: codeError.error });
         }
         if (isValidAdminCode(body.admin_code) && !user.isAdmin) {
             await userService.grantAdmin(user._id);

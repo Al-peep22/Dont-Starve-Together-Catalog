@@ -152,7 +152,7 @@ test("account routes require sessions and persist favorites through sign-in", as
         username: "catalogadmin",
         email: "admin@example.test",
         password,
-        admin_code: "test-admin-code"
+        admin_code: " test-admin-code "
     });
     assert.equal(adminRegistration.status, 201);
     const adminCookie = adminRegistration.headers.get("set-cookie").split(";")[0];
@@ -166,8 +166,17 @@ test("account routes require sessions and persist favorites through sign-in", as
         password,
         admin_code: "incorrect-code"
     });
-    assert.equal(incorrectCodeRegistration.status, 201);
-    assert.equal((await incorrectCodeRegistration.json()).user.isAdmin, false);
+    assert.equal(incorrectCodeRegistration.status, 403);
+    assert.deepEqual(await incorrectCodeRegistration.json(), {
+        error: "The catalog editor code is incorrect."
+    });
+    assert.equal(accounts.has("regularuser"), false);
+
+    const regularRegistration = await post("/api/auth/register", {
+        username: "regularuser", email: "regular@example.test", password
+    });
+    assert.equal(regularRegistration.status, 201);
+    assert.equal((await regularRegistration.json()).user.isAdmin, false);
 
     const incorrectCodeLogin = await post("/api/auth/login", {
         identifier: "regularuser",
@@ -178,6 +187,26 @@ test("account routes require sessions and persist favorites through sign-in", as
     assert.deepEqual(await incorrectCodeLogin.json(), {
         error: "The catalog editor code is incorrect."
     });
+
+    delete process.env.ADMIN_TOKEN;
+    const unconfiguredRegistration = await post("/api/auth/register", {
+        username: "anotheruser", email: "another@example.test", password, admin_code: "test-admin-code"
+    });
+    assert.equal(unconfiguredRegistration.status, 503);
+    assert.equal(accounts.has("anotheruser"), false);
+    const unconfiguredLogin = await post("/api/auth/login", {
+        identifier: "regularuser", password, admin_code: "test-admin-code"
+    });
+    assert.equal(unconfiguredLogin.status, 503);
+    assert.deepEqual(await unconfiguredLogin.json(), {
+        error: "Catalog editor access is not configured on this server."
+    });
+    const existingAdminLogin = await post("/api/auth/login", {
+        identifier: "catalogadmin", password
+    });
+    assert.equal(existingAdminLogin.status, 200);
+    assert.equal((await existingAdminLogin.json()).user.isAdmin, true);
+    process.env.ADMIN_TOKEN = "test-admin-code";
 
     const deniedCreate = await fetch(`${base}/create-form`, {
         method: "POST",

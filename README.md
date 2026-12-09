@@ -12,7 +12,7 @@ npm ci
 npm start
 ```
 
-For local development, copy `.env.example` to `DontStarveTogetherCatalog/backend/.env` and set `MONGO_URI` there. `MONGO_DATABASE` defaults to `dst_catalog`. Open `http://localhost:3000`. The server uses the hosting provider's `PORT` value when deployed. Never commit `.env` or database credentials.
+For local development, copy `.env.example` to `DontStarveTogetherCatalog/backend/.env` and set `MONGO_URI` and, if editor access is needed, `ADMIN_TOKEN` there. `MONGO_DATABASE` defaults to `dst_catalog`. Open `http://localhost:3000`. Restart the server after changing `.env` or environment variables. An existing process environment variable takes precedence over `.env`. The server uses the hosting provider's `PORT` value when deployed. Never commit `.env` or credentials.
 
 ## Deploy as a Node.js web service
 
@@ -22,7 +22,9 @@ Configure the service with:
 - **Start command:** `npm start`
 - **Environment variable:** `MONGO_URI` set to the connection string for your MongoDB database
 - **Database name:** `MONGO_DATABASE=dst_catalog` (the current default)
-- **Optional environment variable:** `ADMIN_TOKEN` set to a long, unique secret. Visitors who enter this code when creating an account or signing in can edit and delete catalog entries from their detail pages and use the `/add` form. Signing in with the code grants editor access to that account. Without it, account-based catalog editing and the `/add` form are disabled.
+- **Optional environment variable:** `ADMIN_TOKEN` set to a long, unique secret. Visitors who enter this code when creating an account or signing in can edit and delete catalog entries from their detail pages and use the `/add` form. Signing in with the code grants editor access to that account. Without it, new accounts cannot receive editor access through the code; existing editor accounts retain their access.
+
+Set `ADMIN_TOKEN` on the deployed service itself; a local `.env` does not configure Render. Enter the code in the optional **Catalog Editor Code** field alongside a normal username/email and password. If you already have a standard account, sign out and sign back in with the code to promote it. An incorrect code or an unconfigured server is reported instead of silently creating a standard account.
 
 The Add Item form supports the catalog categories, optional descriptions and images, and optional additional fields entered as a JSON object.
 
