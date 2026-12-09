@@ -9,9 +9,11 @@ const router = express.Router();
 const AppService = require("../app_service");
 const UserService = require("../user_service");
 const { createAuthMiddleware } = require("../middleware/auth");
+const CommentService = require("../comment_service");
 
 const service = new AppService();
 const userService = new UserService();
+const commentService = new CommentService();
 const { loadOptionalUser, requireCatalogAdmin } = createAuthMiddleware(userService);
 const validCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe", "Ingredient", "World", "Event"]);
 const formCategories = new Set(["Boss", "Character", "Creature", "Item", "Recipe"]);
@@ -27,26 +29,22 @@ const detailPages = {
     Event: "/pages/World/individual_event.html"
 };
 let indexesPromise;
-const uploadDirectory = path.join(__dirname, "..", "..", "frontend", "uploads");
-
-fs.mkdirSync(uploadDirectory, { recursive: true });
-
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadDirectory);
-    },
-    filename: (req, file, cb) => {
-        const ext = path.extname(file.originalname);
-        const baseName = path.basename(file.originalname, ext).replace(/\s+/g, "_");
-        cb(null, `${Date.now()}-${baseName}${ext}`);
-    }
-});
+const imageRoot = path.join(__dirname, "..", "..", "frontend", "images");
+// Uploaded form images are stored in the image folder matching their catalog category.
+const categoryImageFolders = {
+    Boss: "bosses",
+    Character: "character",
+    Creature: "creatures",
+    Item: "items",
+    Recipe: path.join("food", "recipes")
+};
+const imageExtensions = { "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp" };
 
 const upload = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
-        if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.mimetype)) {
+        if (!Object.hasOwn(imageExtensions, file.mimetype)) {
             return cb(new Error("Only image files are allowed."));
         }
         cb(null, true);
@@ -101,6 +99,8 @@ function requireSameOriginJson(req, res, next) {
 router.use("/api/auth", requireSameOriginJson);
 router.use("/api/favorites", requireSameOriginJson);
 router.use("/api/fridge", requireSameOriginJson);
+router.use("/api/comments", requireSameOriginJson);
+router.use("/api/admin", requireSameOriginJson);
 
 function requireUser(req, res, next) {
     if (!req.catalogUser) {
@@ -234,7 +234,8 @@ router.get("/api/auth/me", loadOptionalUser, (req, res) => {
         user: {
             username: req.catalogUser.username,
             email: req.catalogUser.email,
-            isAdmin: Boolean(req.catalogUser.isAdmin)
+            isAdmin: Boolean(req.catalogUser.isAdmin),
+            restricted: Boolean(req.catalogUser.restricted)
         }
     });
 });
@@ -393,7 +394,36 @@ router.delete("/api/forms/:category/:id", loadOptionalUser, requireCatalogAdmin,
     }
 });
 
+function slugify(value) {
+    return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+}
+
+async function saveCategoryImage(category, file, fallbackName) {
+    const folder = categoryImageFolders[category];
+    const directory = path.join(imageRoot, folder);
+    await fs.promises.mkdir(directory, { recursive: true });
+    const baseName = slugify(path.parse(file.originalname).name) || slugify(fallbackName) || "image";
+    const extension = imageExtensions[file.mimetype];
+    let fileName = `${baseName}${extension}`;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await fs.promises.writeFile(path.join(directory, fileName), file.buffer, { flag: "wx" });
+            break;
+        } catch (error) {
+            if (error.code !== "EEXIST" || attempt > 5) {
+                throw error;
+            }
+            fileName = `${baseName}_${Date.now()}${extension}`;
+        }
+    }
+    return {
+        filePath: path.join(directory, fileName),
+        url: `images/${folder.split(path.sep).join("/")}/${fileName}`
+    };
+}
+
 router.post("/create-form", loadOptionalUser, requireCatalogAdmin, upload.single("image"), async (req, res) => {
+    let savedImage;
     try {
         const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
         const category = req.body.category;
@@ -443,17 +473,205 @@ router.post("/create-form", loadOptionalUser, requireCatalogAdmin, upload.single
         }
 
         if (req.file) {
-            newForm.image = `uploads/${req.file.filename}`;
+            savedImage = await saveCategoryImage(category, req.file, name);
+            newForm.image = savedImage.url;
         }
 
         await service.addForm(newForm);
         if (req.get("X-Requested-With") === "XMLHttpRequest") {
-            return res.status(201).json({ success: true, name });
+            return res.status(201).json({ success: true, name, image: newForm.image || null });
         }
         res.redirect("/");
     } catch (err) {
+        if (savedImage) {
+            await fs.promises.unlink(savedImage.filePath).catch(() => {});
+        }
         console.error("Error saving form:", err);
-        res.status(500).send("Failed to create product.");
+        res.status(500).send("Failed to create catalog entry.");
+    }
+});
+
+const commentRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many comments. Try again later." }
+});
+const objectIdPattern = /^[a-f\d]{24}$/i;
+
+function publicComment(comment) {
+    return {
+        id: String(comment._id),
+        username: comment.username,
+        text: comment.text,
+        parentId: comment.parentId ? String(comment.parentId) : null,
+        createdAt: comment.createdAt
+    };
+}
+
+function adminComment(comment) {
+    return {
+        ...publicComment(comment),
+        userId: String(comment.userId),
+        category: comment.category,
+        entryId: comment.entryId,
+        entryName: comment.entryName,
+        status: comment.status
+    };
+}
+
+router.get("/api/comments", async (req, res, next) => {
+    const { category, id } = req.query;
+    if (
+        typeof category !== "string" || !Object.hasOwn(detailPages, category) || category === "Ingredient" ||
+        typeof id !== "string" || !id || id.length > 200
+    ) {
+        return res.status(400).json({ error: "A valid category and entry id are required." });
+    }
+    try {
+        res.json((await commentService.listApproved(category, id)).map(publicComment));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.post("/api/comments", loadOptionalUser, requireUser, commentRateLimit, async (req, res, next) => {
+    const { category, id, name, text, parentId } = req.body || {};
+    if (
+        typeof category !== "string" || !Object.hasOwn(detailPages, category) || category === "Ingredient" ||
+        typeof id !== "string" || !id || id.length > 200 ||
+        typeof name !== "string" || !name.trim() || name.length > 200 ||
+        typeof text !== "string" || !text.trim() || text.trim().length > 1000 ||
+        (parentId !== undefined && parentId !== null && (typeof parentId !== "string" || !objectIdPattern.test(parentId)))
+    ) {
+        return res.status(400).json({ error: "Enter a comment of up to 1000 characters for a valid entry." });
+    }
+    if (req.catalogUser.restricted && !req.catalogUser.isAdmin) {
+        return res.status(403).json({ error: "Your account is under review and cannot comment right now." });
+    }
+
+    try {
+        if (parentId) {
+            const parent = await commentService.findById(parentId);
+            if (!parent || parent.status !== "approved" || parent.category !== category || parent.entryId !== id) {
+                return res.status(400).json({ error: "You can only reply to an approved comment on this entry." });
+            }
+        }
+        const isAdmin = Boolean(req.catalogUser.isAdmin);
+        const comment = await commentService.create({
+            category,
+            entryId: id,
+            entryName: name.trim(),
+            userId: req.catalogUser._id,
+            username: req.catalogUser.username,
+            text: text.trim(),
+            parentId: parentId || null,
+            status: isAdmin ? "approved" : "pending"
+        });
+        res.status(201).json({ comment: publicComment(comment), status: comment.status });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get("/api/admin/comments/pending", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    try {
+        const comments = await commentService.listPending();
+        const users = new Map();
+        for (const comment of comments) {
+            const key = String(comment.userId);
+            if (!users.has(key)) {
+                users.set(key, await userService.getUser(key));
+            }
+        }
+        res.json(await Promise.all(comments.map(async comment => {
+            const author = users.get(String(comment.userId));
+            return {
+                ...adminComment(comment),
+                isReply: Boolean(comment.parentId),
+                flags: author?.flags || 0,
+                restricted: Boolean(author?.restricted)
+            };
+        })));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get("/api/admin/comments/:id/thread", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id)) {
+        return res.status(400).json({ error: "A valid comment id is required." });
+    }
+    try {
+        res.json((await commentService.getThread(req.params.id)).map(adminComment));
+    } catch (error) {
+        next(error);
+    }
+});
+
+for (const [action, status] of [["approve", "approved"], ["decline", "declined"]]) {
+    router.post(`/api/admin/comments/:id/${action}`, loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+        if (!objectIdPattern.test(req.params.id)) {
+            return res.status(400).json({ error: "A valid comment id is required." });
+        }
+        try {
+            const comment = await commentService.review(req.params.id, status, req.catalogUser._id);
+            if (!comment) {
+                return res.status(404).json({ error: "That comment is not pending." });
+            }
+            if (status === "declined") {
+                await userService.addFlag(comment.userId);
+            }
+            res.json({ success: true });
+        } catch (error) {
+            next(error);
+        }
+    });
+}
+
+router.get("/api/admin/users", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+    const level = ["all", "admin", "user", "restricted", "flagged"].includes(req.query.level)
+        ? req.query.level : "all";
+    try {
+        const users = await userService.listUsers({ search, level });
+        res.json(users.map(user => ({
+            id: String(user._id),
+            username: user.username,
+            email: user.email,
+            isAdmin: Boolean(user.isAdmin),
+            restricted: Boolean(user.restricted),
+            flags: user.flags || 0,
+            createdAt: user.createdAt
+        })));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get("/api/admin/users/:id/comments", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id)) {
+        return res.status(400).json({ error: "A valid user id is required." });
+    }
+    try {
+        res.json((await commentService.listByUser(req.params.id)).map(adminComment));
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put("/api/admin/users/:id/restriction", loadOptionalUser, requireCatalogAdmin, async (req, res, next) => {
+    if (!objectIdPattern.test(req.params.id) || typeof req.body?.restricted !== "boolean") {
+        return res.status(400).json({ error: "A valid user id and restriction value are required." });
+    }
+    try {
+        if (!await userService.setRestricted(req.params.id, req.body.restricted)) {
+            return res.status(404).json({ error: "That user was not found or cannot be restricted." });
+        }
+        res.json({ success: true });
+    } catch (error) {
+        next(error);
     }
 });
 

@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const { promisify } = require("util");
-const { MongoClient } = require("mongodb");
+const { MongoClient, ObjectId } = require("mongodb");
 
 const scrypt = promisify(crypto.scrypt);
 const uri = process.env.MONGO_URI;
@@ -44,6 +44,8 @@ class UserService {
             passwordSalt: salt.toString("hex"),
             passwordHash: passwordHash.toString("hex"),
             isAdmin: Boolean(isAdmin),
+            flags: 0,
+            restricted: false,
             createdAt: new Date(),
             favorites: []
         };
@@ -123,9 +125,54 @@ class UserService {
             }
             return database.collection("catalog_accounts").findOne(
                 { _id: session.userId },
-                { projection: { username: 1, email: 1, favorites: 1, isAdmin: 1 } }
+                { projection: { username: 1, email: 1, favorites: 1, isAdmin: 1, flags: 1, restricted: 1 } }
             );
         });
+    }
+
+    async listUsers({ search = "", level = "all" } = {}) {
+        const filter = {};
+        if (search) {
+            const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+            filter.$or = [{ username: pattern }, { email: pattern }];
+        }
+        if (level === "admin") {
+            filter.isAdmin = true;
+        } else if (level === "user") {
+            filter.isAdmin = { $ne: true };
+            filter.restricted = { $ne: true };
+        } else if (level === "restricted") {
+            filter.restricted = true;
+        } else if (level === "flagged") {
+            filter.flags = { $gt: 0 };
+        }
+        return this.#withDatabase(database => database.collection("catalog_accounts")
+            .find(filter, { projection: { username: 1, email: 1, isAdmin: 1, flags: 1, restricted: 1, createdAt: 1 } })
+            .sort({ username: 1 })
+            .limit(500)
+            .toArray());
+    }
+
+    async getUser(userId) {
+        return this.#withDatabase(database => database.collection("catalog_accounts").findOne(
+            { _id: new ObjectId(userId) },
+            { projection: { username: 1, email: 1, isAdmin: 1, flags: 1, restricted: 1 } }
+        ));
+    }
+
+    async addFlag(userId) {
+        await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { _id: new ObjectId(userId) },
+            { $inc: { flags: 1 } }
+        ));
+    }
+
+    async setRestricted(userId, restricted) {
+        const result = await this.#withDatabase(database => database.collection("catalog_accounts").updateOne(
+            { _id: new ObjectId(userId), isAdmin: { $ne: true } },
+            { $set: { restricted: Boolean(restricted) } }
+        ));
+        return result.matchedCount > 0;
     }
 
     async deleteSession(token) {

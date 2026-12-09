@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Users | Don't Starve Together Catalog</title>
+    <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+    <div data-site-header data-page-title="Users"></div>
+    <main class="admin-page">
+        <form class="admin-filters" data-user-filters>
+            <label>Search users <input type="search" name="search" maxlength="100" placeholder="Username or email"></label>
+            <label>Access level
+                <select name="level">
+                    <option value="all">All users</option>
+                    <option value="admin">Admins only</option>
+                    <option value="user">Regular users</option>
+                    <option value="restricted">Under review</option>
+                    <option value="flagged">Has flags</option>
+                </select>
+            </label>
+        </form>
+        <p data-admin-status role="status" aria-live="polite">Loading users...</p>
+        <ul class="admin-list" data-user-list></ul>
+    </main>
+    <script src="/js/header.js" defer></script>
+    <script src="/js/admin_common.js" defer></script>
+    <script src="/js/admin_users.js" defer></script>
+</body>
+</html>

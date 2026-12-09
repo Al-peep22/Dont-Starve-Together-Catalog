@@ -340,6 +340,85 @@ main {
     font-size: 0.875rem;
 }
 
+.nav-panel-links li[hidden] {
+    display: none;
+}
+
+.comments,
+.admin-page {
+    margin-top: 24px;
+}
+
+.comment-list,
+.admin-list {
+    list-style: none;
+    padding: 0;
+}
+
+.comment,
+.admin-card {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+}
+
+.comment-reply-note {
+    font-size: 0.875rem;
+    opacity: 0.8;
+}
+
+.comments textarea {
+    display: block;
+    width: 100%;
+    max-width: 600px;
+    margin: 6px 0;
+    color: #000000;
+    background-color: #ffffff;
+}
+
+.comments button,
+.admin-page button {
+    margin: 4px 6px 4px 0;
+    padding: 4px 10px;
+    color: #ffffff;
+    background-color: #000000;
+    border: 1px solid #ffffff;
+    cursor: pointer;
+}
+
+.comments button:disabled,
+.admin-page button:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.admin-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.admin-filters input,
+.admin-filters select {
+    color: #000000;
+    background-color: #ffffff;
+    padding: 6px;
+}
+
+.flag-counter,
+.review-badge {
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    background-color: #7f1d1d;
+    color: #ffffff;
+}
+
+.review-badge {
+    background-color: #92400e;
+}
+
 .profile-page form {
     display: grid;
     gap: 12px;

@@ -78,7 +78,10 @@ test("account routes require sessions and persist favorites through sign-in", as
             }
         }
     };
+    const commentServicePath = require.resolve("../DontStarveTogetherCatalog/backend/comment_service");
+    require.cache[commentServicePath] = { id: commentServicePath, filename: commentServicePath, loaded: true, exports: class {} };
     t.after(() => {
+        delete require.cache[commentServicePath];
         delete require.cache[userServicePath];
         delete require.cache[appServicePath];
         delete require.cache[routerPath];

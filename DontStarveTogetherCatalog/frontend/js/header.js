@@ -6,7 +6,7 @@ async function updateHeaderAccount() {
     if (!headerMount) {
         return;
     }
-    const addItemLink = headerMount.querySelector("[data-admin-only]");
+    const adminLinks = headerMount.querySelectorAll ? headerMount.querySelectorAll("[data-admin-only]") : [];
 
     const requestVersion = ++accountRequestVersion;
     try {
@@ -19,8 +19,8 @@ async function updateHeaderAccount() {
             if (accountLink) {
                 accountLink.textContent = user ? `Signed in as ${user.username}` : "Sign up / Log in";
             }
-            if (addItemLink) {
-                addItemLink.hidden = !user || !user.isAdmin;
+            for (const link of adminLinks) {
+                link.hidden = !user || !user.isAdmin;
             }
         }
     } catch (error) {
@@ -29,8 +29,8 @@ async function updateHeaderAccount() {
             if (accountLink) {
                 accountLink.textContent = "Account unavailable";
             }
-            if (addItemLink) {
-                addItemLink.hidden = true;
+            for (const link of adminLinks) {
+                link.hidden = true;
             }
         }
     }

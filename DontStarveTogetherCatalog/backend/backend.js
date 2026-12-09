@@ -39,15 +39,20 @@ app.get("/", (req, res) => {
     res.sendFile(path.join(frontendDirectory, "html", "index.html"));
 });
 
-app.get("/add", loadOptionalUser, requireCatalogAdmin, (req, res) => {
-    res.sendFile(path.join(htmlDirectory, "add_form.html"));
-});
+const adminPages = {
+    "/add": "add_form.html",
+    "/pages/add_form.html": "add_form.html",
+    "/admin/comments": path.join("admin", "comments.html"),
+    "/admin/users": path.join("admin", "users.html")
+};
+for (const [route, file] of Object.entries(adminPages)) {
+    app.get(route, loadOptionalUser, requireCatalogAdmin, (req, res) => {
+        res.sendFile(path.join(htmlDirectory, file));
+    });
+}
 
-app.get("/pages/add_form.html", loadOptionalUser, requireCatalogAdmin, (req, res) => {
-    res.sendFile(path.join(htmlDirectory, "add_form.html"));
-});
-
-// /pages mirrors frontend/html; the protected add form is handled above first.
+// /pages mirrors frontend/html; the protected admin pages are handled above first.
+app.use("/pages/admin", loadOptionalUser, requireCatalogAdmin, express.static(path.join(htmlDirectory, "admin"), { index: false }));
 app.use("/pages", express.static(htmlDirectory, { index: false }));
 app.use("/", require("./routes"));
 
